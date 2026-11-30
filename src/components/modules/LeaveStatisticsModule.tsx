@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { AcademicPeriodFilterBar, useAcademicPeriodRecords } from '../AcademicPeriodFilter';
 import { canViewLeaveSummary, getForeignLeaveReviewer, isEnglishProgramDepartment } from '../../config/approvalWorkflow';
+import { leaveDaysInReportRange } from '../../lib/leave-report-range';
 import { getPersonnelAcademicOrder } from '../../data/academicRankOrder';
 
 type StaffLeaveSummary = {
@@ -97,8 +98,12 @@ export const LeaveStatisticsModule: React.FC = () => {
       && request.status !== 'cancelled'
       && (reportStatus === 'all' || request.status === reportStatus)
       && (personnelType === 'all' || personnelTypeByUserId.get(request.userId) === personnelType)
-    );
+    ).map(request => ({ request, ...leaveDaysInReportRange(request, reportStartDate, reportEndDate) }))
+      .filter(({ days }) => days > 0 || (!reportStartDate && !reportEndDate));
   }, [hasInvalidDateRange, personnelType, personnelTypeByUserId, reportEndDate, reportStartDate, reportStatus, visibleLeaveRequests]);
+
+  const hasEstimatedDays = reportLeaveRequests.some(item => item.estimated);
+  const estimatedDaysLabel = t('ยอดวันลาบางใบเป็นค่าประมาณ เพราะใบลาเดิมไม่มีรายละเอียดรายวัน', 'Some leave days are estimated because older requests lack a daily schedule.');
 
   const leaveStatistics = useMemo(() => {
     const summaries = new Map<string, StaffLeaveSummary>();
@@ -134,11 +139,10 @@ export const LeaveStatisticsModule: React.FC = () => {
       summaries.set(currentUser.id, createEmptySummary(currentUser.id, currentUser.name, currentUser.department, currentUser.position));
     }
 
-    reportLeaveRequests.forEach(request => {
+    reportLeaveRequests.forEach(({ request, days }) => {
       const key = request.userId || request.userName;
       const requestUser = userById.get(request.userId);
       const summary = summaries.get(key) ?? createEmptySummary(request.userId, request.userName, request.department, requestUser?.position || '');
-      const days = Number(request.totalDays) || 0;
       summary.requestCount += 1;
       if (request.status === 'pending') summary.pendingCount += 1;
       summary.approvedCount += 1;
@@ -196,11 +200,17 @@ export const LeaveStatisticsModule: React.FC = () => {
   }, [filteredStatistics]);
   const reportTotalValues = reportTotalGroups.flatMap(({ count, days }) => [count, days]);
 
-  const totals = useMemo(() => leaveStatistics.reduce((result, item) => ({
+  const totals = useMemo(() => filteredStatistics.reduce((result, item) => ({
+    personnelCount: result.personnelCount + Number(item.requestCount > 0),
     requestCount: result.requestCount + item.requestCount,
     approvedDays: result.approvedDays + item.approvedDays,
     pendingCount: result.pendingCount + item.pendingCount,
-  }), { requestCount: 0, approvedDays: 0, pendingCount: 0 }), [leaveStatistics]);
+  }), { personnelCount: 0, requestCount: 0, approvedDays: 0, pendingCount: 0 }), [filteredStatistics]);
+
+  const countedRequests = useMemo(() => {
+    const visibleStaff = new Set(filteredStatistics.map(item => item.userId || item.userName));
+    return reportLeaveRequests.filter(({ request }) => visibleStaff.has(request.userId || request.userName));
+  }, [filteredStatistics, reportLeaveRequests]);
 
   const exportLeaveSummaryExcel = async () => {
     const ExcelJS = await import('exceljs');
@@ -213,7 +223,7 @@ export const LeaveStatisticsModule: React.FC = () => {
     worksheet.mergeCells('A1:M1');
     worksheet.getCell('A1').value = t('สรุปวันลาบุคลากร โรงเรียนมกุฎเมืองราชวิทยาลัย');
     worksheet.mergeCells('A2:M2');
-    worksheet.getCell('A2').value = `${periodLabel} · ${dateLabel}`;
+    worksheet.getCell('A2').value = [periodLabel, dateLabel, hasEstimatedDays ? estimatedDaysLabel : ''].filter(Boolean).join(' · ');
     worksheet.mergeCells('A3:M3');
     worksheet.getCell('A3').value = `${t('ประเภทบุคลากร')}: ${t(personnelTypeLabel)} · ${t('สถานะ')}: ${t(reportStatusLabel)}`;
     ['A1', 'A2', 'A3'].forEach(address => {
@@ -350,6 +360,10 @@ export const LeaveStatisticsModule: React.FC = () => {
           </div>
         </div>
 
+        {hasEstimatedDays && (
+          <p className="px-5 pt-3 text-xs text-amber-800">{estimatedDaysLabel}</p>
+        )}
+
         {hasInvalidDateRange && (
           <div className="border-b border-rose-100 bg-rose-50 px-5 py-3 text-xs font-semibold text-rose-700">
             วันที่เริ่มต้นต้องไม่อยู่หลังวันที่สิ้นสุด กรุณาเลือกช่วงเวลาใหม่
@@ -358,7 +372,7 @@ export const LeaveStatisticsModule: React.FC = () => {
 
         <div className="leave-statistics-summary-grid grid grid-cols-2 gap-2 p-3 sm:gap-3 sm:p-4 lg:grid-cols-4">
           {[
-            { label: 'บุคลากรที่มีรายการ', value: leaveStatistics.length, suffix: 'คน', tone: 'bg-sky-50 text-sky-800', icon: <Users className="h-4 w-4" /> },
+            { label: 'บุคลากรที่มีรายการ', value: totals.personnelCount, suffix: 'คน', tone: 'bg-sky-50 text-sky-800', icon: <Users className="h-4 w-4" /> },
             { label: 'คำขอทั้งหมด', value: totals.requestCount, suffix: 'รายการ', tone: 'bg-indigo-50 text-indigo-800', icon: <FileText className="h-4 w-4" /> },
             { label: reportStatusLabel, value: totals.approvedDays, suffix: 'วัน', tone: 'bg-emerald-50 text-emerald-800', icon: <CheckCircle2 className="h-4 w-4" /> },
             { label: 'รอดำเนินการ', value: totals.pendingCount, suffix: 'รายการ', tone: 'bg-amber-50 text-amber-800', icon: <Clock className="h-4 w-4" /> },
@@ -369,6 +383,23 @@ export const LeaveStatisticsModule: React.FC = () => {
             </div>
           ))}
         </div>
+
+        <details className="leave-statistics-actions mx-3 mb-3 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:mx-4">
+          <summary className="cursor-pointer font-semibold text-slate-800">
+            {t('ดูใบลาที่ใช้คำนวณ', 'View leave requests included in the report')} ({countedRequests.length})
+          </summary>
+          <ul className="mt-3 max-h-72 divide-y divide-slate-100 overflow-y-auto">
+            {countedRequests.map(({ request, days, estimated }) => (
+              <li key={request.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
+                <span className="font-medium">{request.userName} · {request.id}</span>
+                <span className="text-slate-600">
+                  {formatReportDate(request.startDate)} – {formatReportDate(request.endDate)}
+                  {' · '}{estimated ? t('ประมาณ', 'Approx.') + ' ' : ''}{days} {t('วันในรายงาน', 'days in report')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
 
         <div className="space-y-2 border-t border-slate-100 p-3 sm:space-y-3 sm:p-4 md:hidden">
           {filteredStatistics.length === 0 ? (

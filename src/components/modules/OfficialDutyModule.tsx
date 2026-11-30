@@ -74,6 +74,20 @@ export const OfficialDutyModule: React.FC<OfficialDutyModuleProps> = ({ onNaviga
   const [completedFollowups, setCompletedFollowups] = useState<Record<string, string>>({});
   const [completingFollowup, setCompletingFollowup] = useState(false);
   const [printDuty, setPrintDuty] = useState<OfficialDutyRequest | null>(null);
+  const [loadingDuty, setLoadingDuty] = useState(false);
+  const openDuty = async (duty: OfficialDutyRequest, mode: 'details' | 'print') => {
+    if (loadingDuty) return;
+    setLoadingDuty(true);
+    try {
+      const detail = await officialDutiesApi.detail(duty.id);
+      if (mode === 'print') setPrintDuty(detail);
+      else setSelectedDuty(detail);
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'โหลดข้อมูลใบขอไปราชการไม่สำเร็จ', 'error');
+    } finally {
+      setLoadingDuty(false);
+    }
+  };
   const [approvalComment, setApprovalComment] = useState('');
   const [approverSignature, setApproverSignature] = useState<string | undefined>(currentUser.signatureUrl);
   const [showApproverSigModal, setShowApproverSigModal] = useState(false);
@@ -465,7 +479,7 @@ export const OfficialDutyModule: React.FC<OfficialDutyModuleProps> = ({ onNaviga
               label: `${duty.userName} · ${duty.title}`,
               subtitle: duty.location,
               colorClass: duty.status === 'rejected' ? 'bg-rose-600' : duty.currentStage === 'completed' ? 'bg-teal-600' : duty.currentStage === 'academic_substitute' ? 'bg-emerald-600' : 'bg-indigo-600',
-              onClick: () => setSelectedDuty(duty),
+              onClick: () => void openDuty(duty, 'details'),
             }))} accentClass="bg-indigo-600" />
           </div>
         )}
@@ -506,8 +520,8 @@ export const OfficialDutyModule: React.FC<OfficialDutyModuleProps> = ({ onNaviga
                   {duty.userId === currentUser.id && duty.canEditRequest === true && (
                     <button type="button" onClick={() => { if (window.confirm('ยืนยันลบคำขอไปราชการนี้? รายการจะหายจากระบบและต้องยื่นใหม่')) void deleteOfficialDuty(duty.id, duty.requestVersion ?? 1); }} className="inline-flex items-center gap-1 rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700"><Trash2 className="h-3.5 w-3.5" />ลบ</button>
                   )}
-                  <button type="button" onClick={() => setPrintDuty(duty)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-emerald-700"><Printer className="h-3.5 w-3.5" />พิมพ์</button>
-                  <button type="button" onClick={() => setSelectedDuty(duty)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-blue-700"><FileText className="h-3.5 w-3.5" />รายละเอียด</button>
+                  <button type="button" disabled={loadingDuty} onClick={() => void openDuty(duty, 'print')} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-emerald-700"><Printer className="h-3.5 w-3.5" />พิมพ์</button>
+                  <button type="button" disabled={loadingDuty} onClick={() => void openDuty(duty, 'details')} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-blue-700"><FileText className="h-3.5 w-3.5" />รายละเอียด</button>
                 </div>
               </article>
             ))}
@@ -568,7 +582,7 @@ export const OfficialDutyModule: React.FC<OfficialDutyModuleProps> = ({ onNaviga
                     <td className="py-3.5 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5 justify-end">
                         <button
-                          onClick={() => setPrintDuty(duty)}
+                          disabled={loadingDuty} onClick={() => void openDuty(duty, 'print')}
                           className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 text-slate-700 font-medium transition-colors inline-flex items-center gap-1 text-[11px]"
                           title="พิมพ์แบบขออนุญาตไปราชการ (A4)"
                         >
@@ -591,7 +605,7 @@ export const OfficialDutyModule: React.FC<OfficialDutyModuleProps> = ({ onNaviga
                           </button>
                         )}
                         <button
-                          onClick={() => setSelectedDuty(duty)}
+                          disabled={loadingDuty} onClick={() => void openDuty(duty, 'details')}
                           className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 text-slate-700 font-medium transition-colors inline-flex items-center gap-1"
                         >
                           <FileText className="w-3.5 h-3.5" />

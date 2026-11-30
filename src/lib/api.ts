@@ -495,7 +495,15 @@ export const officialDutiesApi = {
     return result.data;
   },
   async list(): Promise<OfficialDutyRequest[]> {
-    const result = await request<{ status: 'success'; data: OfficialDutyRequest[] }>('/api/official-duties.php');
+    const result = await request<{ status: 'success'; data: OfficialDutyRequest[] }>('/api/official-duties.php?summary=1');
+    return result.data;
+  },
+
+  async detail(dutyId: string): Promise<OfficialDutyRequest> {
+    const result = await request<{ status: 'success'; data: OfficialDutyRequest }>(
+      '/api/official-duties.php?' + new URLSearchParams({ dutyId }).toString(),
+    );
+    if (result.data?.id !== dutyId) throw new Error("โหลดข้อมูลใบขอไปราชการไม่สำเร็จ");
     return result.data;
   },
 

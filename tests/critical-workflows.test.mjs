@@ -132,7 +132,9 @@ test('substitute teachers can accept or reject and schedulers can choose a repla
   assert.match(endpoint, /ครูผู้สอนแทนรับทราบแล้ว/);
   assert.match(module, /รับทราบ — สะดวกสอน/);
   assert.match(module, /ปฏิเสธ — ไม่สะดวก/);
-  assert.match(module, /เลือกครูผู้สอนแทนคนใหม่/);
+  assert.match(module, /เปลี่ยนครูสอนแทน/);
+  assert.match(endpoint, /in_array\(\$stage, \['rejected', 'acknowledged'\], true\)/);
+  assert.match(endpoint, /reassignment_history = \?, request_version = request_version \+ 1/);
   assert.match(apiClient, /action: 'reassign'/);
   assert.match(migration, /rejection_reason/);
 });

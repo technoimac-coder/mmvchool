@@ -60,7 +60,7 @@ export const SubstituteSummaryPrintDocument: React.FC<SubstituteSummaryPrintDocu
     <div className="substitute-summary-stage fixed inset-0 z-[70] overflow-auto bg-slate-900/70 p-3 backdrop-blur-sm print-shell sm:p-5">
       <style>{`
         @page { size: A4 portrait; margin: 8mm; }
-        .substitute-summary-paper { width: 194mm; min-height: 281mm; margin: 0 auto; background: white; box-sizing: border-box; padding: 10mm 10mm; color: #111827; font-family: 'TH SarabunPSK', 'Sarabun', sans-serif; font-size: 13pt; line-height: 1.1; }
+        .substitute-summary-paper { width: 194mm; min-height: 281mm; margin: 0 auto; background: white; box-sizing: border-box; padding: 10mm 10mm; color: #111827; font-family: 'TH SarabunPSK', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.1; }
         .substitute-summary-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .substitute-summary-table th, .substitute-summary-table td { border: 0.25mm solid #475569; padding: 1.1mm 1mm; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
         .substitute-summary-table th { background: #e2e8f0; font-weight: 700; text-align: center; }
@@ -108,18 +108,18 @@ export const SubstituteSummaryPrintDocument: React.FC<SubstituteSummaryPrintDocu
       <article className="substitute-summary-paper shadow-2xl">
         <header className="mb-3 text-center">
           <h1 className="text-[20pt] font-bold">รายงานสรุปการสอนแทนรายบุคคล</h1>
-          <p className="text-[15pt] font-bold">โรงเรียนมกุฎเมืองราชวิทยาลัย</p>
-          <p className="mt-1 text-[16pt] font-bold">ครูผู้รับสอนแทน: {selectedTeacherName}</p>
+          <p className="text-[16pt] font-bold">โรงเรียนมกุฎเมืองราชวิทยาลัย</p>
+          <p className="mt-1 text-[18pt] font-bold">ครูผู้รับสอนแทน: {selectedTeacherName}</p>
           <p>ภาคเรียนที่ {semester} ปีการศึกษา {academicYear} · พิมพ์เมื่อ {new Intl.DateTimeFormat('th-TH', { dateStyle: 'long' }).format(new Date())}</p>
         </header>
 
-        <section className="mb-3 rounded border border-slate-500 bg-slate-50 px-4 py-2 text-center text-[14pt] font-bold">
+        <section className="mb-3 rounded border border-slate-500 bg-slate-50 px-4 py-2 text-center text-[16pt] font-bold">
           สรุปของครูผู้รับสอนแทนรายบุคคล: จำนวน {reportLessons.length} คาบ
         </section>
 
         <section className="mb-4">
-          <h2 className="mb-1 text-[15pt] font-bold">รายละเอียดการรับคาบสอนแทน</h2>
-          <table className="substitute-summary-table text-[9.5pt]">
+          <h2 className="mb-1 text-[16pt] font-bold">รายละเอียดการรับคาบสอนแทน</h2>
+          <table className="substitute-summary-table">
             <colgroup>
               <col style={{ width: '6%' }} /><col style={{ width: '13%' }} /><col style={{ width: '16%' }} />
               <col style={{ width: '23%' }} /><col style={{ width: '21%' }} /><col style={{ width: '9%' }} />

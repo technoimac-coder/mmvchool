@@ -381,6 +381,7 @@ export type SubstituteStage =
   | 'rejected';       // 3. ครูผู้รับสอนแทนไม่สะดวก รอผู้จัดเลือกครูคนใหม่
 
 export interface SubstituteTeaching extends RequestEditMetadata {
+  reassignmentHistory?: Array<{ previousTeacher: string; newTeacher: string; changedBy: string; changedAt: string }>;
   createdBy?: string | null;
   id: string;
   officialDutyId?: string;

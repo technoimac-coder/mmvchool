@@ -81,6 +81,7 @@ function substitute_payload(array $row): array
     }
     if (!empty($row['acknowledged_at'])) $payload['acknowledgedAt'] = substr((string) $row['acknowledged_at'], 0, 16);
     if (!empty($row['rejected_at'])) $payload['rejectedAt'] = substr((string) $row['rejected_at'], 0, 16);
+    $payload['reassignmentHistory'] = json_decode((string) ($row['reassignment_history'] ?? '[]'), true) ?: [];
     return array_merge($payload,pending_request_metadata('substitute',$row));
 }
 
@@ -256,27 +257,58 @@ if ($action === 'reject') {
 
 if ($action === 'reassign') {
     if (!can_manage_substitutes($currentUser)) api_error('เฉพาะผู้จัดตารางสอนแทนหรือผู้ดูแลระบบเท่านั้น', 403, 'forbidden');
+    if (!$database->query("SHOW COLUMNS FROM substitute_teachings LIKE 'reassignment_history'")->fetchColumn()) {
+        try {
+            $database->exec('ALTER TABLE substitute_teachings ADD COLUMN reassignment_history JSON NULL');
+        } catch (PDOException $error) {
+            if ((int) ($error->errorInfo[1] ?? 0) !== 1060) throw $error;
+        }
+    }
     $lesson = pending_request_processing_lock($database,'substitute',(string)($input['lessonId']??''),$input);
-    if (($lesson['stage'] ?? '') !== 'rejected') api_error('เลือกครูสอนแทนอีกครั้งได้เมื่อรายการถูกปฏิเสธแล้วเท่านั้น', 409, 'not_rejected');
+    $stage = (string) $lesson['stage'];
+    if (!in_array($stage, ['rejected', 'acknowledged'], true)) api_error('เปลี่ยนครูได้เฉพาะรายการที่รับทราบหรือปฏิเสธแล้ว', 409, 'invalid_reassignment_stage');
     $substitute = active_user($database, trim((string) ($input['substituteTeacherId'] ?? '')));
     if ((string) $substitute['id'] === (string) $lesson['original_teacher_id']) api_error('ครูประจำวิชาและครูผู้สอนแทนต้องเป็นคนละคนกัน', 422, 'same_teacher');
-    // A rejection can be accidental. Allow the scheduler to send the same
-    // assignment to the previous substitute teacher again for confirmation.
 
+    $oldId = (string) $lesson['substitute_teacher_id'];
+    $newId = (string) $substitute['id'];
+    if ($stage === 'acknowledged' && $oldId === $newId) api_error('กรุณาเลือกครูสอนแทนคนใหม่', 422, 'same_substitute');
+    $conflict = $database->prepare(
+        "SELECT id FROM substitute_teachings WHERE teaching_date = ? AND id <> ? AND status <> 'rejected'
+         AND (original_teacher_id = ? OR substitute_teacher_id = ?)
+         AND period <= ? AND COALESCE(period_end, period) >= ? LIMIT 1 FOR UPDATE"
+    );
+    $conflict->execute([$lesson['teaching_date'], $lesson['id'], $newId, $newId,
+        $lesson['period_end'] ?? $lesson['period'], $lesson['period']]);
+    if ($conflict->fetchColumn()) api_error('ครูที่เลือกมีรายการสอนในช่วงคาบนี้แล้ว', 409, 'duplicate_lesson');
+
+    $history = json_decode((string) ($lesson['reassignment_history'] ?? '[]'), true) ?: [];
+    $history[] = ['previousTeacher' => $lesson['substitute_teacher_name'], 'newTeacher' => $substitute['name'],
+        'previousStage' => $stage, 'changedBy' => $currentUser['name'], 'changedAt' => date(DATE_ATOM),
+        'acknowledgedAt' => $lesson['acknowledged_at'], 'rejectedAt' => $lesson['rejected_at'],
+        'rejectionReason' => $lesson['rejection_reason']];
     try {
         $statement = $database->prepare(
             "UPDATE substitute_teachings SET substitute_teacher_id = ?, substitute_teacher_name = ?,
-             stage = 'pending_ack', status = 'pending', acknowledged_at = NULL, rejected_at = NULL, rejection_reason = NULL
-             WHERE id = ? AND stage = 'rejected'"
+             stage = 'pending_ack', status = 'pending', acknowledged_at = NULL, rejected_at = NULL, rejection_reason = NULL,
+             reassignment_history = ?, request_version = request_version + 1, request_updated_at = NOW()
+             WHERE id = ? AND stage = ?"
         );
-        $statement->execute([$substitute['id'], $substitute['name'], $lesson['id']]);
+        $statement->execute([$newId, $substitute['name'],
+            json_encode($history, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $lesson['id'], $stage]);
     } catch (PDOException $exception) {
         if ($exception->getCode() === '23000') api_error('ครูที่เลือกมีรายการสอนแทนในคาบนี้แล้ว', 409, 'duplicate_lesson');
         throw $exception;
     }
     if ($statement->rowCount() !== 1) api_error('สถานะรายการถูกเปลี่ยนไปแล้ว', 409, 'stale_substitute');
     $updated = find_substitute($database, (string) $lesson['id']);
-    notify_substitute_users($database, [(string) $substitute['id']], 'มีคำขอสอนแทนใหม่ กรุณาตรวจสอบความสะดวก', [
+    if ($stage === 'acknowledged') {
+        notify_substitute_users($database, [$oldId], 'มีการเปลี่ยนครูผู้สอนแทน', [
+            'วันที่' => $updated['teaching_date'], 'คาบ' => ($updated['period_label'] ?: $updated['period']),
+            'ห้องเรียน' => $updated['subject_name'], 'ดำเนินการ' => 'คุณไม่ต้องสอนแทนคาบนี้แล้ว',
+        ], (string) $updated['id']);
+    }
+    notify_substitute_users($database, [$newId], 'มีคำขอสอนแทนใหม่ กรุณาตรวจสอบความสะดวก', [
         'ครูประจำวิชา' => $updated['original_teacher_name'], 'ห้องเรียน' => $updated['subject_name'], 'ระดับชั้น' => $updated['grade_level'],
         'วันที่' => $updated['teaching_date'], 'คาบ' => ($updated['period_label'] ?: $updated['period']) . ' (' . $updated['teaching_time'] . ')',
         'ดำเนินการ' => 'กรุณากดรับทราบหรือปฏิเสธในระบบ',

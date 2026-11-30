@@ -737,11 +737,21 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
                 </div>
               )}
 
-              {selectedLesson.stage === 'rejected' && canManageSubstitute && (
+              {!!selectedLesson.reassignmentHistory?.length && (
+                <div className="rounded-xl border border-slate-200 p-3 text-sm">
+                  <h4 className="font-bold">ประวัติเปลี่ยนครูสอนแทน</h4>
+                  <ul className="mt-2 space-y-1">
+                    {selectedLesson.reassignmentHistory.map((entry, index) => (
+                      <li key={index}>{entry.previousTeacher} → {entry.newTeacher} · {entry.changedBy} · {new Date(entry.changedAt).toLocaleString('th-TH')}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {(selectedLesson.stage === 'rejected' || selectedLesson.stage === 'acknowledged') && canManageSubstitute && (
                 <div className="rounded-2xl border-2 border-rose-200 bg-rose-50 p-4 space-y-3">
                   <div>
-                    <div className="font-bold text-rose-950">เลือกครูผู้สอนแทนอีกครั้ง</div>
-                    <div className="text-[11px] text-rose-800/70">สามารถเลือกครูคนเดิมได้หากกดปฏิเสธพลาด หรือเลือกครูคนอื่น แล้วระบบจะส่งคำขอให้รับทราบใหม่</div>
+                    <div className="font-bold text-rose-950">{selectedLesson.stage === 'acknowledged' ? 'เปลี่ยนครูสอนแทน' : 'เลือกครูผู้สอนแทนอีกครั้ง'}</div>
+                    <div className="text-[11px] text-rose-800/70">{selectedLesson.stage === 'acknowledged' ? 'ระบบจะแจ้งครูเดิมว่าไม่ต้องสอนแทน และส่งคำขอให้ครูคนใหม่รับทราบ' : 'สามารถเลือกครูคนเดิมได้หากกดปฏิเสธพลาด หรือเลือกครูคนอื่น แล้วระบบจะส่งคำขอให้รับทราบใหม่'}</div>
                   </div>
                   <SearchableTeacherSelect
                     users={users}
@@ -752,7 +762,7 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
                   />
                   <button
                     type="button"
-                    disabled={!reassignmentTeacherId}
+                    disabled={!reassignmentTeacherId || (selectedLesson.stage === 'acknowledged' && reassignmentTeacherId === selectedLesson.substituteTeacherId)}
                     onClick={async () => {
                       if (!reassignmentTeacherId) return;
                       if (await reassignSubstitute(selectedLesson.id, reassignmentTeacherId, selectedLesson.requestVersion ?? 1)) setSelectedLesson(null);

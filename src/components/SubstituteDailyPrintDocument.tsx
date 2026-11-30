@@ -95,8 +95,8 @@ export const SubstituteDailyPrintDocument: React.FC<SubstituteDailyPrintDocument
       <style>{`
         @page { size: A4 portrait; margin: 8mm; }
         .substitute-daily-paper { width: 194mm; min-height: 281mm; margin: 0 auto; background: white; box-sizing: border-box; padding: 9mm 9mm; color: #111827; font-family: 'TH SarabunPSK', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.15; }
-        .substitute-daily-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        .substitute-daily-table th, .substitute-daily-table td { border: 0.25mm solid #475569; padding: 1.2mm 1mm; vertical-align: middle; }
+        .substitute-daily-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13pt; }
+        .substitute-daily-table th, .substitute-daily-table td { border: 0.25mm solid #475569; padding: 0.9mm 0.7mm; vertical-align: middle; }
         .substitute-daily-table th { background: #e2e8f0; font-weight: 700; text-align: center; }
         .substitute-daily-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
         .substitute-note-line { height: 7mm; border-bottom: 0.25mm dotted #334155; }
@@ -166,17 +166,17 @@ export const SubstituteDailyPrintDocument: React.FC<SubstituteDailyPrintDocument
         <section className="mb-4">
           <table className="substitute-daily-table">
             <colgroup>
-              <col style={{ width: '6%' }} /><col style={{ width: '15%' }} /><col style={{ width: '20%' }} />
-              <col style={{ width: '21%' }} /><col style={{ width: '25%' }} /><col style={{ width: '13%' }} />
+              <col style={{ width: '5%' }} /><col style={{ width: '19%' }} /><col style={{ width: '23%' }} />
+              <col style={{ width: '23%' }} /><col style={{ width: '19%' }} /><col style={{ width: '11%' }} />
             </colgroup>
-            <thead><tr><th>ที่</th><th>วันที่ / คาบ / เวลา</th><th>ครูประจำวิชา</th><th>ครูผู้สอนแทน</th><th>วิชา / รหัสวิชา</th><th>ชั้น / ห้อง</th></tr></thead>
+            <thead><tr><th>ที่</th><th className="whitespace-nowrap">วันที่ / คาบ / เวลา</th><th>ครูประจำวิชา</th><th>ครูผู้สอนแทน</th><th>วิชา / รหัสวิชา</th><th>ชั้น / ห้อง</th></tr></thead>
             <tbody>
               {reportLessons.length === 0 ? (
                 <tr><td colSpan={6} className="py-8 text-center">ไม่พบรายการจัดครูสอนแทนในช่วงเวลาที่เลือก</td></tr>
               ) : reportLessons.map((lesson, index) => (
                 <tr key={lesson.id}>
                   <td className="text-center">{index + 1}</td>
-                  <td className="text-center">{formatThaiDate(lesson.date, 'medium')}<br />คาบ {lesson.periodLabel || lesson.period} / {lesson.time}</td>
+                  <td className="text-center"><span className="whitespace-nowrap">{formatThaiDate(lesson.date, 'medium')}</span><br /><span className="whitespace-nowrap">คาบ {lesson.periodLabel || lesson.period} / {lesson.time}</span></td>
                   <td>{lesson.originalTeacherName}</td>
                   <td>{lesson.substituteTeacherName}</td>
                   <td>{lesson.subjectName}<br />({lesson.subjectCode})</td>

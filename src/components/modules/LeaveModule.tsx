@@ -4,6 +4,7 @@ import { DutyPdfPreview } from '../DutyPdfPreview';
 
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { BuddhistLeaveDatePicker } from '../BuddhistLeaveDatePicker';
 import { useLanguage } from '../../context/LanguageContext';
 import { LeaveType, LeaveRequest } from '../../types';
 import { LeavePrintDocument } from '../LeavePrintDocument';
@@ -764,26 +765,23 @@ export const LeaveModule: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100">
-                <div>
-                  <label className="block font-semibold text-emerald-900 mb-1">ตั้งแต่วันที่</label>
-                  <input
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white outline-hidden"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-emerald-900 mb-1">ถึงวันที่</label>
-                  <input
-                    type="date"
-                    required
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white outline-hidden"
-                  />
-                </div>
+                {[
+                  { label: t('ตั้งแต่วันที่', 'From date'), value: startDate, onChange: setStartDate },
+                  { label: t('ถึงวันที่', 'To date'), value: endDate, onChange: setEndDate },
+                ].map(({ label, value, onChange }) => language === 'th' ? (
+                  <BuddhistLeaveDatePicker key={label} label={label} value={value} onChange={onChange} />
+                ) : (
+                  <label key={label} className="block font-semibold text-emerald-900">
+                    {label}
+                    <input
+                      type="date"
+                      required
+                      value={value}
+                      onChange={event => onChange(event.target.value)}
+                      className="mt-1 block w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 outline-hidden"
+                    />
+                  </label>
+                ))}
                 <div>
                   <label className="block font-semibold text-emerald-900 mb-1">มีกำหนด (วัน)</label>
                   <div className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white font-bold text-emerald-800">{totalDays} วัน</div>

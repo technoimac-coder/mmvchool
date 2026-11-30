@@ -61,8 +61,8 @@ export const SubstituteSummaryPrintDocument: React.FC<SubstituteSummaryPrintDocu
       <style>{`
         @page { size: A4 portrait; margin: 8mm; }
         .substitute-summary-paper { width: 194mm; min-height: 281mm; margin: 0 auto; background: white; box-sizing: border-box; padding: 10mm 10mm; color: #111827; font-family: 'TH SarabunPSK', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.1; }
-        .substitute-summary-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        .substitute-summary-table th, .substitute-summary-table td { border: 0.25mm solid #475569; padding: 1.1mm 1mm; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
+        .substitute-summary-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13pt; }
+        .substitute-summary-table th, .substitute-summary-table td { border: 0.25mm solid #475569; padding: 0.9mm 0.7mm; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
         .substitute-summary-table th { background: #e2e8f0; font-weight: 700; text-align: center; }
         .substitute-summary-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
         @media print {
@@ -121,8 +121,8 @@ export const SubstituteSummaryPrintDocument: React.FC<SubstituteSummaryPrintDocu
           <h2 className="mb-1 text-[16pt] font-bold">รายละเอียดการรับคาบสอนแทน</h2>
           <table className="substitute-summary-table">
             <colgroup>
-              <col style={{ width: '6%' }} /><col style={{ width: '13%' }} /><col style={{ width: '16%' }} />
-              <col style={{ width: '23%' }} /><col style={{ width: '21%' }} /><col style={{ width: '9%' }} />
+              <col style={{ width: '5%' }} /><col style={{ width: '15%' }} /><col style={{ width: '18%' }} />
+              <col style={{ width: '26%' }} /><col style={{ width: '17%' }} /><col style={{ width: '7%' }} />
               <col style={{ width: '12%' }} />
             </colgroup>
             <thead><tr><th>ที่</th><th>วันที่</th><th>คาบ / เวลา</th><th>ครูเจ้าของคาบ</th><th>วิชา / รหัส</th><th>ห้อง</th><th>สถานะ</th></tr></thead>
@@ -132,8 +132,8 @@ export const SubstituteSummaryPrintDocument: React.FC<SubstituteSummaryPrintDocu
               ) : reportLessons.map((lesson, index) => (
                 <tr key={lesson.id}>
                   <td className="text-center">{index + 1}</td>
-                  <td className="text-center">{formatThaiDate(lesson.date)}</td>
-                  <td className="text-center">{lesson.periodLabel || lesson.period} / {lesson.time}</td>
+                  <td className="text-center"><span className="whitespace-nowrap">{formatThaiDate(lesson.date)}</span></td>
+                  <td className="text-center"><span className="whitespace-nowrap">{lesson.periodLabel || lesson.period} / {lesson.time}</span></td>
                   <td>{lesson.originalTeacherName}</td>
                   <td>{lesson.subjectName} ({lesson.subjectCode})</td>
                   <td className="text-center">{lesson.gradeLevel}</td>

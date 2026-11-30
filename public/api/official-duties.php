@@ -40,7 +40,7 @@ function duty_json(?string $value): ?array
     return is_array($decoded) ? $decoded : null;
 }
 
-function duty_payload(array $row): array
+function duty_payload(array $row, bool $summary = false): array
 {
     $payload = [
         'id' => (string) $row['id'], 'userId' => (string) $row['user_id'],
@@ -65,10 +65,10 @@ function duty_payload(array $row): array
         'personal_license_plate' => 'personalLicensePlate', 'budget_custom_text' => 'budgetCustomText',
         'signature_url' => 'signatureUrl',
     ] as $column => $key) {
-        if (!empty($row[$column])) $payload[$key] = (string) $row[$column];
+        if ((!$summary || $key !== 'signatureUrl') && !empty($row[$column])) $payload[$key] = (string) $row[$column];
     }
     $payload['exchangeLessons'] = duty_json($row['exchange_lessons'] ?? null) ?? [];
-    if (!empty($row['attachments'])) {
+    if (!$summary && !empty($row['attachments'])) {
         $attachments = json_decode((string) $row['attachments'], true);
         if (is_array($attachments)) $payload['attachments'] = $attachments;
     }
@@ -77,7 +77,10 @@ function duty_payload(array $row): array
         'director_approval' => 'directorApproval',
     ] as $column => $key) {
         $value = duty_json($row[$column] ?? null);
-        if ($value !== null) $payload[$key] = $value;
+        if ($value !== null) {
+            if ($summary) unset($value['signatureUrl']);
+            $payload[$key] = $value;
+        }
     }
     return array_merge($payload,pending_request_metadata('official_duty',$row));
 }
@@ -154,24 +157,26 @@ if ($method === 'GET') {
         $report = array_map(static fn($r) => ['id'=>$r['id'],'userName'=>$r['user_name'],'userPosition'=>$r['user_position'],'title'=>$r['title'],'location'=>$r['location'],'organizer'=>$r['organizer'],'startDate'=>$r['start_date'],'endDate'=>$r['end_date'],'totalDays'=>(float)$r['total_days'],'participants'=>duty_json($r['participants']) ?? [],'status'=>$r['status']], $rows);
         api_respond(['status'=>'success','data'=>$report]);
     }
-    if (can_view_all_duty_records($currentUser, $dutyApprovers)) {
-        $rows = $database->query('SELECT * FROM official_duty_requests ORDER BY created_at DESC')->fetchAll();
-    } else {
-        // Participants must be able to see a request they are named in, not
-        // only requests they submitted.  Keep the query broad only within
-        // this endpoint, then filter by immutable requester ID or the exact
-        // participant name stored in the request JSON.
-        $allRows = $database->query('SELECT * FROM official_duty_requests ORDER BY created_at DESC')->fetchAll();
-        $currentUserId = (string) ($currentUser['id'] ?? '');
-        $currentUserName = trim((string) ($currentUser['name'] ?? ''));
-        $rows = array_values(array_filter($allRows, static function (array $row) use ($currentUserId, $currentUserName): bool {
-            if ((string) ($row['user_id'] ?? '') === $currentUserId) return true;
-            if ($currentUserName === '') return false;
-            $participants = duty_json($row['participants'] ?? null) ?? [];
-            return in_array($currentUserName, array_map(static fn($name): string => trim((string) $name), $participants), true);
-        }));
+        $canViewAll = can_view_all_duty_records($currentUser, $dutyApprovers);
+    $canView = static function (array $row) use ($canViewAll, $currentUser): bool {
+        if ($canViewAll || (string) $row['user_id'] === (string) $currentUser['id']) return true;
+        $participants = duty_json($row['participants'] ?? null) ?? [];
+        $name = trim((string) ($currentUser['name'] ?? ''));
+        return $name !== '' && in_array($name, array_map(static fn($participant): string => trim((string) $participant), $participants), true);
+    };
+    if (isset($_GET['dutyId'])) {
+        $row = find_duty($database, (string) $_GET['dutyId']);
+        if (!$canView($row)) api_error('ไม่พบคำขอไปราชการ', 404, 'duty_not_found');
+        api_respond(['status' => 'success', 'data' => duty_payload($row)]);
     }
-    api_respond(['status' => 'success', 'data' => array_map('duty_payload', $rows)]);
+
+    $summary = ($_GET['summary'] ?? '') === '1';
+    $statement = $database->query('SELECT * FROM official_duty_requests ORDER BY created_at DESC');
+    $data = [];
+    while ($row = $statement->fetch()) {
+        if ($canView($row)) $data[] = duty_payload($row, $summary);
+    }
+    api_respond(['status' => 'success', 'data' => $data]);api_respond(['status' => 'success', 'data' => array_map('duty_payload', $rows)]);
 }
 
 require_method('POST');

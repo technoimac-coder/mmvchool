@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
-import { PendingRequestModule } from '../lib/api';
+import { officialDutiesApi, PendingRequestModule } from '../lib/api';
 import { LeaveRequest, OfficialDutyRequest, RepairTicket, RoomBooking, SubstituteTeaching } from '../types';
 import { getPipelineAssignee } from '../config/approvalWorkflow';
 import { SignaturePadModal } from './SignaturePadModal';
@@ -47,7 +47,22 @@ export function PendingRequestEditButton({ module, item }: { module: PendingRequ
   const owner='userId' in item ? item.userId : item.createdBy ?? getPipelineAssignee(pipelinesConfig,'pipe-substitute',1,'MMV90');
   if(owner!==currentUser.id || item.canEditRequest!==true)return null;
   const change=(key:string,value:unknown)=>setDraft(previous=>({...previous,[key]:value}));
-  const begin=()=>{setDraft({...item} as unknown as Record<string,unknown>);setEditingVersion(item.requestVersion??1);retry.current={hash:'',id:''};setOpen(true);};
+  const begin=async()=>{
+    if(busy)return;
+    setBusy(true);
+    try {
+      const current = module === 'official_duty' ? await officialDutiesApi.detail(item.id) : item;
+      if(current.canEditRequest!==true){
+        addToast('รายการนี้ไม่สามารถแก้ไขได้แล้ว','error');
+        return;
+      }
+      setDraft({...current} as unknown as Record<string,unknown>);
+      setEditingVersion(current.requestVersion??1);
+      retry.current={hash:'',id:''};
+      setOpen(true);
+    }catch(error){addToast(error instanceof Error?error.message:'โหลดข้อมูลสำหรับแก้ไขไม่สำเร็จ','error');}
+    finally{setBusy(false);}
+  };
   const attachments=Array.isArray(draft.attachments) ? draft.attachments as Array<{type:string;name:string;dataUrl:string}> : [];
   const addFile=async(event:React.ChangeEvent<HTMLInputElement>,photo=false)=>{
     const files=Array.from(event.target.files??[]);event.target.value='';
@@ -67,7 +82,7 @@ export function PendingRequestEditButton({ module, item }: { module: PendingRequ
     try {if(await editPendingRequest(module,item.id,editingVersion,data,retry.current.id))setOpen(false);}finally{setBusy(false);}
   };
   return <>
-    <button type="button" onClick={begin} className="inline-flex rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">แก้ไขข้อมูล</button>
+    <button type="button" disabled={busy} onClick={() => void begin()} className="inline-flex rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">แก้ไขข้อมูล</button>
     {open&&createPortal(<div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-3" role="dialog" aria-modal="true" aria-label={`แก้ไข${names[module]}`}>
       <form onSubmit={event=>void submit(event)} className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white p-5 space-y-4 text-sm">
         <div className="flex justify-between items-start gap-3"><div><h2 className="text-lg font-bold">แก้ไข{names[module]}</h2><p className="text-xs text-slate-500">{item.id} · ฉบับข้อมูล {editingVersion}</p></div><button type="button" disabled={busy} onClick={()=>setOpen(false)} aria-label="ปิดหน้าต่างแก้ไข" className="rounded-lg border px-3 py-1">×</button></div>

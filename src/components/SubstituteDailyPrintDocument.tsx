@@ -202,7 +202,7 @@ export const SubstituteDailyPrintDocument: React.FC<SubstituteDailyPrintDocument
           <div className="substitute-signature-grid">
             <span>ลงชื่อ</span><span className="substitute-signature-line" /><span>ผู้ตรวจสอบ</span>
             <span className="substitute-signature-under">({reviewerName})</span>
-            <span className="substitute-signature-under">รองผู้อำนวยการฝ่ายวิชาการ</span>
+            <span className="substitute-signature-under justify-self-center whitespace-nowrap">รองผู้อำนวยการฝ่ายวิชาการ</span>
             <span className="substitute-signature-under">วันที่ ........../........../..........</span>
           </div>
         </footer>

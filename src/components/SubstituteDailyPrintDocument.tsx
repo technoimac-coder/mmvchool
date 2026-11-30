@@ -94,7 +94,7 @@ export const SubstituteDailyPrintDocument: React.FC<SubstituteDailyPrintDocument
     <div className="substitute-daily-stage fixed inset-0 z-[70] overflow-auto bg-slate-900/70 p-3 backdrop-blur-sm sm:p-5">
       <style>{`
         @page { size: A4 portrait; margin: 8mm; }
-        .substitute-daily-paper { width: 194mm; min-height: 281mm; margin: 0 auto; background: white; box-sizing: border-box; padding: 9mm 9mm; color: #111827; font-family: 'TH SarabunPSK', 'Sarabun', sans-serif; font-size: 13pt; line-height: 1.15; }
+        .substitute-daily-paper { width: 194mm; min-height: 281mm; margin: 0 auto; background: white; box-sizing: border-box; padding: 9mm 9mm; color: #111827; font-family: 'TH SarabunPSK', 'Sarabun', sans-serif; font-size: 16pt; line-height: 1.15; }
         .substitute-daily-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .substitute-daily-table th, .substitute-daily-table td { border: 0.25mm solid #475569; padding: 1.2mm 1mm; vertical-align: middle; }
         .substitute-daily-table th { background: #e2e8f0; font-weight: 700; text-align: center; }
@@ -158,13 +158,13 @@ export const SubstituteDailyPrintDocument: React.FC<SubstituteDailyPrintDocument
         />
         <header className="mb-5 min-h-[25mm] px-[25mm] text-center">
           <h1 className="text-[20pt] font-bold">รายงานการจัดครูสอนแทน</h1>
-          <p className="text-[16pt] font-bold">โรงเรียนมกุฎเมืองราชวิทยาลัย</p>
-          <p className="mt-1 text-[15pt] font-bold">{reportPeriodLabel}</p>
+          <p className="text-[18pt] font-bold">โรงเรียนมกุฎเมืองราชวิทยาลัย</p>
+          <p className="mt-1 text-[16pt] font-bold">{reportPeriodLabel}</p>
           {reportPeriod !== 'semester' && <p>ภาคเรียนที่ {semester} ปีการศึกษา {academicYear}</p>}
         </header>
 
         <section className="mb-4">
-          <table className="substitute-daily-table text-[9.5pt]">
+          <table className="substitute-daily-table">
             <colgroup>
               <col style={{ width: '6%' }} /><col style={{ width: '15%' }} /><col style={{ width: '20%' }} />
               <col style={{ width: '21%' }} /><col style={{ width: '25%' }} /><col style={{ width: '13%' }} />
@@ -187,7 +187,7 @@ export const SubstituteDailyPrintDocument: React.FC<SubstituteDailyPrintDocument
           </table>
         </section>
 
-        <section className="mt-5 text-[12pt]">
+        <section className="mt-5">
           <div className="flex items-end gap-1"><strong className="shrink-0">หมายเหตุ:</strong><span className="substitute-note-line flex-1" /></div>
           <div className="substitute-note-line w-full" />
         </section>

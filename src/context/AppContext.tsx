@@ -117,6 +117,7 @@ interface AppContextType {
   addSubstituteLessons: (lessons: Array<Omit<SubstituteTeaching, 'id' | 'createdAt' | 'stage'>>) => Promise<boolean>;
   acknowledgeSubstitute: (id: string, requestVersion?: number) => Promise<boolean>;
   rejectSubstitute: (id: string, reason?: string, requestVersion?: number) => Promise<boolean>;
+  deletePendingSubstitute: (id: string, requestVersion: number) => Promise<boolean>;
   reassignSubstitute: (id: string, substituteTeacherId: string, requestVersion?: number) => Promise<boolean>;
 
   // 7. Portfolio
@@ -371,6 +372,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
   const [substituteLessons, setSubstituteLessons] = useState<SubstituteTeaching[]>([]);
+  const deletePendingSubstitute = async (id: string, requestVersion: number) => {
+    try {
+      await substitutesApi.deletePending(id, requestVersion);
+      setSubstituteLessons(previous => previous.filter(lesson => lesson.id !== id));
+      addToast('ลบรายการจัดสอนแทนแล้ว', 'success');
+      return true;
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'ลบรายการจัดสอนแทนไม่สำเร็จ', 'error');
+      return false;
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     substitutesApi.list()
@@ -1174,6 +1187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addSubstituteLessons,
         acknowledgeSubstitute,
         rejectSubstitute,
+        deletePendingSubstitute,
         reassignSubstitute,
         portfolios,
         addPortfolio,

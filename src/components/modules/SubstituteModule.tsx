@@ -88,6 +88,7 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
     addSubstituteLessons,
     acknowledgeSubstitute,
     rejectSubstitute,
+    deletePendingSubstitute,
     reassignSubstitute,
     officialDuties,
     users,
@@ -113,6 +114,7 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
   const [showModal, setShowModal] = useState(!!initialPrefillDuty && canManageSubstitute);
   const [filterType, setFilterType] = useState('all');
   const [selectedLesson, setSelectedLesson] = useState<SubstituteTeaching | null>(null);
+  const [deletingLesson, setDeletingLesson] = useState(false);
   const [showSummaryReport, setShowSummaryReport] = useState(false);
   const [showDailyReport, setShowDailyReport] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
@@ -747,6 +749,23 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
                   </ul>
                 </div>
               )}
+              {canManageSubstitute && selectedLesson.canEditRequest && !selectedLesson.officialDutyId
+                && (selectedLesson.createdBy || substituteSchedulerId) === currentUser.id && (
+                <button type="button" disabled={deletingLesson}
+                  className="rounded-lg border border-rose-200 px-3 py-2 font-semibold text-rose-700 disabled:opacity-50"
+                  onClick={async () => {
+                    if (!window.confirm(`ลบรายการจัดสอนแทนวันที่ ${selectedLesson.date} คาบ ${selectedLesson.periodLabel || selectedLesson.period} ใช่ไหม?`)) return;
+                    setDeletingLesson(true);
+                    try {
+                      if (await deletePendingSubstitute(selectedLesson.id, selectedLesson.requestVersion ?? 1)) setSelectedLesson(null);
+                    } finally {
+                      setDeletingLesson(false);
+                    }
+                  }}>
+                  {deletingLesson ? 'กำลังลบ…' : 'ลบรายการจัดสอนแทน'}
+                </button>
+              )}
+
               {(selectedLesson.stage === 'rejected' || selectedLesson.stage === 'acknowledged') && canManageSubstitute && (
                 <div className="rounded-2xl border-2 border-rose-200 bg-rose-50 p-4 space-y-3">
                   <div>

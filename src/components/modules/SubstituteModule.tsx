@@ -749,12 +749,12 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
                   </ul>
                 </div>
               )}
-              {canManageSubstitute && selectedLesson.canEditRequest && !selectedLesson.officialDutyId
+              {canManageSubstitute && (selectedLesson.canEditRequest || selectedLesson.stage === 'acknowledged') && !selectedLesson.officialDutyId
                 && (selectedLesson.createdBy || substituteSchedulerId) === currentUser.id && (
                 <button type="button" disabled={deletingLesson}
                   className="rounded-lg border border-rose-200 px-3 py-2 font-semibold text-rose-700 disabled:opacity-50"
                   onClick={async () => {
-                    if (!window.confirm(`ลบรายการจัดสอนแทนวันที่ ${selectedLesson.date} คาบ ${selectedLesson.periodLabel || selectedLesson.period} ใช่ไหม?`)) return;
+                    if (!window.confirm(`ยกเลิกและลบรายการจัดสอนแทนวันที่ ${selectedLesson.date} คาบ ${selectedLesson.periodLabel || selectedLesson.period} ใช่ไหม? ระบบจะแจ้งครูผู้รับสอนแทน`)) return;
                     setDeletingLesson(true);
                     try {
                       if (await deletePendingSubstitute(selectedLesson.id, selectedLesson.requestVersion ?? 1)) setSelectedLesson(null);
@@ -762,7 +762,7 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
                       setDeletingLesson(false);
                     }
                   }}>
-                  {deletingLesson ? 'กำลังลบ…' : 'ลบรายการจัดสอนแทน'}
+                  {deletingLesson ? 'กำลังยกเลิก…' : 'ยกเลิกรายการจัดสอนแทน'}
                 </button>
               )}
 

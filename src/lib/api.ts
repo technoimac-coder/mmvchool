@@ -538,6 +538,12 @@ export const officialDutiesApi = {
 type NewSubstituteLesson = Omit<SubstituteTeaching, 'id' | 'createdAt' | 'stage'>;
 
 export const substitutesApi = {
+  async deletePending(lessonId: string, requestVersion: number): Promise<void> {
+    await request('/api/substitutes.php', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'delete_pending', lessonId, requestVersion }),
+    });
+  },
   async list(): Promise<SubstituteTeaching[]> {
     const result = await request<{ status: 'success'; data: SubstituteTeaching[] }>('/api/substitutes.php');
     return result.data;

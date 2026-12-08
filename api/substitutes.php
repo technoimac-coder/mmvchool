@@ -232,6 +232,32 @@ if ($action === 'create_batch') {
     }
 }
 
+if ($action === 'delete_pending') {
+    if (!can_manage_substitutes($currentUser)) api_error('เฉพาะผู้จัดตารางสอนแทนเท่านั้น', 403, 'forbidden');
+    $lesson = pending_request_processing_lock($database, 'substitute', (string) ($input['lessonId'] ?? ''), $input);
+    $owner = $lesson['created_by'] ?: workflow_assignee('pipe-substitute', 1, 'MMV90');
+    if ((string) $owner !== (string) $currentUser['id']) {
+        $database->rollBack();
+        api_error('ลบได้เฉพาะรายการที่คุณจัด', 403, 'forbidden');
+    }
+    if (!pending_request_editable('substitute', $lesson) || !empty($lesson['official_duty_id'])) {
+        $database->rollBack();
+        api_error('รายการนี้ไม่สามารถลบได้แล้ว', 409, 'substitute_not_deletable');
+    }
+    $statement = $database->prepare('DELETE FROM substitute_teachings WHERE id = ?');
+    $statement->execute([$lesson['id']]);
+    $database->commit();
+
+    try {
+        notify_substitute_users($database, [(string) $lesson['substitute_teacher_id']], 'ยกเลิกคาบสอนแทน', [
+            'วันที่' => $lesson['teaching_date'], 'คาบ' => $lesson['period'], 'รหัสรายการ' => $lesson['id'],
+        ], (string) $lesson['id']);
+    } catch (Throwable $error) {
+        error_log('Substitute cancellation notification failed: ' . $error->getMessage());
+    }
+    api_respond(['status' => 'success']);
+}
+
 if ($action === 'reject') {
     $lesson = pending_request_processing_lock($database,'substitute',(string)($input['lessonId']??''),$input);
     if ((string) $lesson['substitute_teacher_id'] !== (string) $currentUser['id']) {

@@ -240,7 +240,7 @@ if ($action === 'delete_pending') {
         $database->rollBack();
         api_error('ลบได้เฉพาะรายการที่คุณจัด', 403, 'forbidden');
     }
-    if (!pending_request_editable('substitute', $lesson) || !empty($lesson['official_duty_id'])) {
+    if ((!pending_request_editable('substitute', $lesson) && ($lesson['stage'] ?? '') !== 'acknowledged') || !empty($lesson['official_duty_id'])) {
         $database->rollBack();
         api_error('รายการนี้ไม่สามารถลบได้แล้ว', 409, 'substitute_not_deletable');
     }

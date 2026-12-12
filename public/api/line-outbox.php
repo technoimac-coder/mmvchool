@@ -44,11 +44,6 @@ function line_outbox_install(PDO $db): void
         $db->exec("ALTER TABLE line_notification_outbox MODIFY attempt_limit int NOT NULL DEFAULT 1");
     }
     $db->exec("UPDATE line_notification_outbox SET attempt_limit=1 WHERE status IN ('pending','sending')");
-    // Web Push is now the only outbound workflow-notification channel. Retain
-    // historical LINE rows for audit, but stop old jobs and quota consumption.
-    if (!line_outbound_notifications_enabled()) {
-        $db->exec("UPDATE line_notification_outbox SET status='cancelled',lease_until=NULL,last_error='push_only_mode' WHERE status IN ('pending','sending')");
-    }
     $db->exec("CREATE TABLE IF NOT EXISTS line_delivery_worker_state (
         id tinyint NOT NULL PRIMARY KEY, started_at datetime DEFAULT NULL,
         finished_at datetime DEFAULT NULL, last_error varchar(80) NOT NULL DEFAULT '',
@@ -64,16 +59,15 @@ function line_outbox_enqueue_completion(PDO $db, array $userIds, string $title, 
     return line_outbox_enqueue($db, $userIds, $title, $fields, null, 'completion', $workflowId, $version);
 }
 
-function line_outbox_enqueue_event(PDO $db, array $userIds, string $title, array $fields, ?string $imageUrl = null): array
+function line_outbox_enqueue_event(PDO $db, array $userIds, string $title, array $fields, ?string $imageUrl = null, string $module = ''): array
 {
-    return line_outbox_enqueue($db, $userIds, $title, $fields, $imageUrl, 'event', line_retry_uuid(), 0);
+    return line_outbox_enqueue($db, $userIds, $title, $fields, $imageUrl, 'event', line_retry_uuid(), 0, $module);
 }
 
-function line_outbox_enqueue(PDO $db, array $userIds, string $title, array $fields, ?string $imageUrl, string $kind, string $reference, int $version): array
+function line_outbox_enqueue(PDO $db, array $userIds, string $title, array $fields, ?string $imageUrl, string $kind, string $reference, int $version, string $module = ''): array
 {
-    if (!line_outbound_notifications_enabled()) return [];
+    if (!line_workflow_notification_enabled($db, $module)) return [];
     $jobs = [];
-    $module = (string) line_notification_presentation($title, $fields)['module'];
     $account = $db->prepare("SELECT line_user_id FROM line_accounts WHERE user_id=? AND status='active' LIMIT 1");
     $active = $db->prepare("SELECT id FROM users WHERE id=? AND status='active'");
     $insert = $db->prepare('INSERT INTO line_notification_outbox (id,dedupe_key,user_id,workflow_id,file_version,payload_json,kind,title,module,subject,status,last_error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id');
@@ -138,7 +132,6 @@ function line_outbox_drain(PDO $db, int $limit = 3, ?array $onlyIds = null, ?cal
 {
     if ($db->inTransaction()) throw new LogicException('Dispatch LINE only after workflow commit');
     $counts = ['accepted'=>0, 'pending'=>0, 'failed'=>0, 'cancelled'=>0];
-    if (!line_outbound_notifications_enabled()) return $counts;
     $token = line_notification_config()['token'];
     if ($token === '' && $send === null) { error_log('LINE completion queue: token is not configured'); return $counts; }
     $limit = max(1, min(100, $limit));
@@ -153,6 +146,13 @@ function line_outbox_drain(PDO $db, int $limit = 3, ?array $onlyIds = null, ?cal
             $query->execute($onlyIds ?? []);
             $job = $query->fetch(PDO::FETCH_ASSOC);
             if (!$job) { $db->commit(); break; }
+            if (!line_workflow_notification_enabled($db, (string) $job['module'])) {
+                $cancelled = $db->prepare("UPDATE line_notification_outbox SET status='cancelled',lease_until=NULL,last_error='line_channel_disabled' WHERE id=?");
+                $cancelled->execute([$job['id']]);
+                $db->commit();
+                $counts['cancelled']++;
+                continue;
+            }
             $claim = $db->prepare("UPDATE line_notification_outbox SET status='sending',attempts=attempts+1,last_attempt_at=NOW(),lease_until=DATE_ADD(NOW(),INTERVAL 60 SECOND) WHERE id=?");
             $claim->execute([$job['id']]);
             $db->commit();

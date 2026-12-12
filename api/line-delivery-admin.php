@@ -8,6 +8,7 @@ function line_delivery_reason(array $row): string
 {
     $error = (string) ($row['last_error'] ?? '');
     $known = [
+        'line_channel_disabled'=>'ปิด LINE OA สำหรับระบบนี้',
         'account_not_linked'=>'ยังไม่ผูกบัญชี LINE',
         'linked_account_changed'=>'บัญชี LINE เปลี่ยน ต้องตรวจสอบผู้รับก่อน',
         'document_no_longer_current'=>'เอกสารเปลี่ยนฉบับ ถูกลบ หรือบัญชีไม่พร้อมใช้งาน',

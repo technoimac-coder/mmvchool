@@ -169,7 +169,7 @@ if (($_POST['action'] ?? '') === 'update') {
             $title='e-Office: หนังสือรับมีการแก้ไข กรุณาตรวจข้อมูลล่าสุด';
             $q=$db->prepare('INSERT INTO notifications(user_id,title,message,module,related_id,created_at) VALUES(?,?,?,?,?,NOW())');
             foreach($targets as $target)$q->execute([$target,$title,$book['title'],'eoffice',$book['id']]);
-            line_notify_linked_users($db,$targets,$title,['เลขรับ'=>$book['receipt_no'],'เรื่อง'=>$book['title'],'ผู้แก้ไข'=>$user['name'],'ดำเนินการ'=>'เปิดหนังสือเพื่อตรวจข้อมูลล่าสุดก่อนลงนาม']);
+            line_notify_linked_users($db,$targets,$title,['เลขรับ'=>$book['receipt_no'],'เรื่อง'=>$book['title'],'ผู้แก้ไข'=>$user['name'],'ดำเนินการ'=>'เปิดหนังสือเพื่อตรวจข้อมูลล่าสุดก่อนลงนาม'], module: 'eoffice');
         });
     }catch(PendingRequestError $error){api_error($error->getMessage(),$error->httpStatus,$error->errorCode);}
     catch(Throwable $error){api_error('แก้ไขข้อมูลไม่สำเร็จ กรุณาตรวจสอบเลขรับและลองใหม่',422,'update_failed');}
@@ -213,7 +213,7 @@ if (($_POST['action'] ?? '') === 'assign') {
     }
     try {
         require_once __DIR__ . '/line-notifier.php';
-        line_notify_linked_users($db, [$personId], 'ได้รับมอบหมายหนังสือ e-Office', ['เรื่อง' => $book['title']]);
+        line_notify_linked_users($db, [$personId], 'ได้รับมอบหมายหนังสือ e-Office', ['เรื่อง' => $book['title']], module: 'eoffice');
     } catch (Throwable $e) { error_log('eOffice LINE: ' . $e->getMessage()); }
     api_respond(['status' => 'success']);
 }

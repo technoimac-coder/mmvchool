@@ -31,6 +31,6 @@ function pending_request_notify(PDO $db,string $module,array $row,array $before,
         $ids=array_values(array_unique(array_filter($ids)));$valid=[];
         foreach($ids as $target){$active->execute([$target]);$canonical=$active->fetchColumn();if($canonical){$valid[]=(string)$canonical;$insert->execute([$canonical,$label,$fields['รายการ'].' — ฉบับข้อมูล '.$row['request_version'],$module,$row['id']]);}}
         if($ids===$targets&&count($valid)!==count($ids))throw new PendingRequestError('บัญชีผู้รับผิดชอบไม่พร้อมใช้งาน กรุณาติดต่อผู้ดูแลระบบ',503,'reviewer_unavailable');
-        if($valid)line_notify_linked_users($db,$valid,$label,$fields);
+        if($valid)line_notify_linked_users($db,$valid,$label,$fields,module:$module);
     }
 }

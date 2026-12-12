@@ -115,7 +115,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule, 
     { id: 'dashboard', label: 'หน้าหลักของฉัน', icon: LayoutDashboard, category: 'ภาพรวม' },
     { id: 'personnel', label: 'ทำเนียบบุคลากร', icon: Users, category: 'ภาพรวม' },
     { id: 'leave', label: 'ระบบการลา', icon: CalendarDays, category: 'ระบบงานโรงเรียน' },
-    { id: 'timetable', label: 'ระบบตารางเรียน', icon: BookOpen, category: 'ระบบงานโรงเรียน' },
     { id: 'leave_summary', label: 'สรุปการลา', icon: BarChart3, category: 'ระบบงานโรงเรียน' },
     { id: 'official_duty', label: 'ขออนุญาตไปราชการ', icon: Briefcase, category: 'ระบบงานโรงเรียน' },
     { id: 'duty_report', label: 'รายงานการไปราชการ', icon: BarChart3, category: 'ระบบงานโรงเรียน' },
@@ -123,11 +122,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule, 
     { id: 'room', label: 'ขอใช้อาคารสถานที่', icon: Building2, category: 'ระบบงานโรงเรียน' },
     { id: 'room_report', label: 'รายงานขอใช้สถานที่', icon: BarChart3, category: 'ระบบงานโรงเรียน' },
     { id: 'repair', label: 'แจ้งซ่อมบำรุง', icon: Wrench, category: 'ระบบงานโรงเรียน' },
-    { id: 'substitute', label: 'จัดครูสอนแทน', icon: UserCheck, category: 'การอนุมัติและติดตาม' },
-    { id: 'portfolio', label: 'ผลงาน&รางวัล', icon: Award, category: 'การอนุมัติและติดตาม' },
-    { id: 'document_workflow', label: 'ส่งเอกสาร/ลงนามออนไลน์', icon: FileSignature, category: 'การอนุมัติและติดตาม' },
-    { id: 'document_review', label: 'ผู้ตรวจสอบเอกสาร', icon: ClipboardCheck, category: 'การอนุมัติและติดตาม' },
-    { id: 'admin_console', label: 'ศูนย์ควบคุมผู้ดูแลระบบ', icon: ShieldCheck, category: 'การอนุมัติและติดตาม' },
+    { id: 'timetable', label: 'ระบบตารางเรียน', icon: BookOpen, category: 'งานวิชาการ' },
+    { id: 'substitute', label: 'จัดครูสอนแทน', icon: UserCheck, category: 'งานวิชาการ' },
+    { id: 'portfolio', label: 'ผลงาน&รางวัล', icon: Award, category: 'งานวิชาการ' },
+    { id: 'document_workflow', label: 'ส่งเอกสาร/ลงนามออนไลน์', icon: FileSignature, category: 'งานวิชาการ' },
+    { id: 'document_review', label: 'ผู้ตรวจสอบเอกสาร', icon: ClipboardCheck, category: 'งานวิชาการ' },
+    { id: 'admin_console', label: 'ศูนย์ควบคุมผู้ดูแลระบบ', icon: ShieldCheck, category: 'งานวิชาการ' },
   ].filter(item =>
     (item.id !== 'admin_console' || isAdminRole(currentUser.role))
     && (item.id !== 'leave_summary' || canViewLeaveSummary(pipelinesConfig, currentUser))
@@ -136,7 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeModule, onSelectModule, 
     && (item.id !== 'room_report' || canViewRoomReport(pipelinesConfig, currentUser))
   );
 
-  const categories = ['ภาพรวม', 'ระบบงานโรงเรียน', 'งานอำนวยการ', 'การอนุมัติและติดตาม'];
+  const categories = ['ภาพรวม', 'ระบบงานโรงเรียน', 'งานอำนวยการ', 'งานวิชาการ'];
 
   const getRoleBadge = (role: string) => {
     switch (role) {

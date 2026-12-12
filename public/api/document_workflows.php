@@ -588,7 +588,7 @@ if (in_array($action, ['sign', 'revise_signature'], true)) {
     if ($forwardResult['targets']) {
         try {
             require_once __DIR__ . '/line-notifier.php';
-            line_notify_linked_users($db,$forwardResult['targets'],$forwardResult['title'],($forwardResult['lineFields']??['รายละเอียด'=>$forwardResult['message']])+(!empty($forwardResult['ackBook'])?['eoffice_ack_book'=>$forwardResult['ackBook']]:[]));
+            line_notify_linked_users($db,$forwardResult['targets'],$forwardResult['title'],($forwardResult['lineFields']??['รายละเอียด'=>$forwardResult['message']])+(!empty($forwardResult['ackBook'])?['eoffice_ack_book'=>$forwardResult['ackBook']]:[]), module: 'eoffice');
         } catch (Throwable $e) { error_log('eOffice forwarding LINE: ' . $e->getMessage()); }
     }
     api_respond(['status' => 'success', 'data' => workflow_get($db, $id)]);

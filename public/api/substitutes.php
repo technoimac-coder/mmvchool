@@ -123,7 +123,7 @@ function notify_substitute_users(PDO $database, array $userIds, string $title, a
         'INSERT INTO notifications (user_id, title, message, module, related_id) VALUES (?, ?, ?, ?, ?)'
     );
     foreach ($userIds as $userId) $statement->execute([$userId, $title, $message, 'substitute', $relatedId]);
-    line_notify_linked_users($database, $userIds, $title, $fields);
+    line_notify_linked_users($database, $userIds, $title, $fields, module: 'substitute');
 }
 
 if ($method === 'GET') {

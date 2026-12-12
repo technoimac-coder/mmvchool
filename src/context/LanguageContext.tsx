@@ -128,7 +128,7 @@ const translations: Record<string, string> = {
   'ขอใช้อาคารสถานที่': 'Facility Request',
   'จองห้องประชุม': 'Meeting Room Booking',
   'แจ้งซ่อมบำรุง': 'Repair Request',
-  'การอนุมัติและติดตาม': 'Approvals & Tracking',
+  'งานวิชาการ': 'Academic Affairs',
   'จัดครูสอนแทน': 'Substitute Teacher Assignment',
   'ผลงาน&รางวัล': 'Achievements & Awards',
   'ระบบทะเบียนผลงานและรางวัลบุคลากร': 'Personnel Achievements and Awards Registry',

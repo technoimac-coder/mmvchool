@@ -4,12 +4,28 @@ require_once __DIR__ . '/line-transport.php';
 
 /**
  * Workflow notifications are delivered by Web Push. LINE account linking and
- * webhook replies remain available, but the application must not send a second
- * copy of each workflow event through LINE OA.
+ * webhook replies remain available, and linked workflow messages are handled separately. Direct group and
+ * broadcast sends remain disabled.
  */
 function line_outbound_notifications_enabled(): bool
 {
     return false;
+}
+
+/** Linked workflow delivery is opt-in using the administrator's saved channels. */
+function line_workflow_notification_enabled(PDO $db, string $module): bool
+{
+    if (!in_array($module, ['substitute', 'eoffice'], true)) return false;
+
+    try {
+        $json = $db->query("SELECT setting_json FROM system_settings WHERE setting_key = 'notifications'")->fetchColumn();
+    } catch (PDOException $exception) {
+        // Fresh databases may not have a settings table yet. Keep LINE off.
+        if ($exception->getCode() === '42S02') return false;
+        throw $exception;
+    }
+    $settings = json_decode((string) $json, true);
+    return ($settings[$module]['line'] ?? false) === true;
 }
 
 function line_notification_config(): array
@@ -449,15 +465,14 @@ function line_send_push_to_ids(array $lineUserIds, string|array $message): bool
     return $success;
 }
 
-function line_notify_linked_users(PDO $database, array $userIds, string $title, array $fields, ?string $imageUrl = null): bool
+function line_notify_linked_users(PDO $database, array $userIds, string $title, array $fields, ?string $imageUrl = null, string $module = ''): bool
 {
-    if (!line_outbound_notifications_enabled()) return false;
     $userIds = array_values(array_unique(array_filter(array_map('strval', $userIds))));
     if (count($userIds) === 0) {
         return false;
     }
     if (!function_exists('line_outbox_enqueue_event')) require_once __DIR__ . '/line-outbox.php';
-    $ids = line_outbox_enqueue_event($database, $userIds, $title, $fields, $imageUrl);
+    $ids = line_outbox_enqueue_event($database, $userIds, $title, $fields, $imageUrl, $module);
     if (!$ids) return false;
     line_outbox_schedule($database, $ids);
     $statement = $database->prepare('SELECT COUNT(*) FROM line_notification_outbox WHERE id IN (' . implode(',', array_fill(0,count($ids),'?')) . ") AND status='pending'");

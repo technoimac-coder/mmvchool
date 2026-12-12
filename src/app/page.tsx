@@ -16,6 +16,7 @@ import { PushNotificationPrompt } from '../components/PushNotificationPrompt';
 const moduleLoading = () => <div className="flex min-h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-500 shadow-sm">กำลังเปิดระบบ…</div>;
 const PersonnelModule = dynamic(() => import('../components/modules/PersonnelModule').then(module => module.PersonnelModule), { loading: moduleLoading });
 const LeaveModule = dynamic(() => import('../components/modules/LeaveModule').then(module => module.LeaveModule), { loading: moduleLoading });
+const TimetableModule = dynamic(() => import('../components/modules/TimetableModule').then(module => module.TimetableModule), { loading: moduleLoading });
 const LeaveStatisticsModule = dynamic(() => import('../components/modules/LeaveStatisticsModule').then(module => module.LeaveStatisticsModule), { loading: moduleLoading });
 const OfficialDutyModule = dynamic(() => import('../components/modules/OfficialDutyModule').then(module => module.OfficialDutyModule), { loading: moduleLoading });
 const DutyReportModule = dynamic(() => import('../components/modules/DutyReportModule').then(module => module.DutyReportModule), { loading: moduleLoading });
@@ -99,7 +100,7 @@ function MainApp() {
 
   const moduleLabels: Record<string, string> = {
     eoffice: 'สารบรรณอิเล็กทรอนิกส์ (e-Office)',
-    dashboard: t('หน้าหลักของฉัน'), personnel: t('ทำเนียบบุคลากร'), leave: t('ระบบการลา'), leave_summary: 'สรุปการลา',
+    dashboard: t('หน้าหลักของฉัน'), personnel: t('ทำเนียบบุคลากร'), leave: t('ระบบการลา'), leave_summary: 'สรุปการลา', timetable: t('ระบบตารางเรียน', 'Timetable'),
     official_duty: t('ขออนุญาตไปราชการ'), vehicle: t('ขอใช้รถส่วนกลาง'), room: t('จองห้องประชุม'),
     duty_report: 'รายงานการไปราชการ',
     room_report: 'รายงานขอใช้สถานที่',
@@ -125,6 +126,7 @@ function MainApp() {
         return <PersonnelModule />;
       case 'leave':
         return <LeaveModule />;
+      case 'timetable': return <TimetableModule />;
       case 'leave_summary':
         return canViewLeaveSummary(pipelinesConfig, currentUser)
           ? <LeaveStatisticsModule />

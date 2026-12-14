@@ -126,7 +126,7 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
           <p>( {booking.userName} )</p>
         </div>
         <div>
-          <p>ลงชื่อ <Blank width="18ch" /> ผู้มีอำนาจสั่งการ</p>
+          <p>ลงชื่อ <Blank width="18ch" /></p>
           <p>( {approverName} )</p>
           <p>{approverPosition}</p>
         </div>

@@ -64,6 +64,7 @@ export const VehicleModule: React.FC = () => {
   const vehicleDeputyId = getPipelineAssignee(pipelinesConfig, 'pipe-vehicle', 3, 'MMV04');
   const vehicleApprover = users.find(user => user.id === vehicleDeputyId);
   const vehicleApproverName = vehicleApprover?.name || 'ผู้อนุมัติที่กำหนดในระบบ';
+  const vehicleApproverPosition = vehicleApprover?.position || 'ผู้มีอำนาจสั่งการ';
   const canReviewVehicle = currentUser.id === vehicleReviewerId;
   const canApproveVehicle = currentUser.id === vehicleDeputyId;
 
@@ -1576,7 +1577,8 @@ const calendarYear = currentCalendarDate.getFullYear();
               plate={printPlate}
               driverName={printDriverName}
               driverPhone={selectedBooking.assignedDriverPhone}
-              reviewerName={selectedBooking.adminReview?.approvedBy || users.find(user => user.id === vehicleReviewerId)?.name}
+              approverName={vehicleApproverName}
+              approverPosition={vehicleApproverPosition}
             />
           </div>
         </div>,

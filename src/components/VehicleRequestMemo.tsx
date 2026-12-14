@@ -57,7 +57,7 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
         @font-face{font-family:VehicleSarabun;src:url('/fonts/th-sarabun-psk-regular.ttf') format('truetype');font-weight:400}
         @font-face{font-family:VehicleSarabun;src:url('/fonts/th-sarabun-psk-bold.ttf') format('truetype');font-weight:700}
         .vehicle-memo-preview{width:100%;display:flex;justify-content:center}
-        .vehicle-request-memo{box-sizing:border-box;flex:none;width:210mm;min-height:297mm;padding:10mm 18mm 8mm;font:14pt/1.28 VehicleSarabun,Tahoma,sans-serif;color:#111;background:#fff;overflow-wrap:anywhere;box-shadow:0 12px 28px #0003}
+        .vehicle-request-memo{box-sizing:border-box;flex:none;width:210mm;min-height:297mm;padding:10mm 18mm 8mm;font:16pt/1.28 VehicleSarabun,Tahoma,sans-serif;color:#111;background:#fff;overflow-wrap:anywhere;box-shadow:0 12px 28px #0003}
         .vehicle-request-memo h2{font-size:26pt;font-weight:700}
         .vehicle-memo-passengers{border-bottom:1px dotted #444;box-decoration-break:clone;-webkit-box-decoration-break:clone}
         .vehicle-request-memo p{margin:0 0 1.25mm}

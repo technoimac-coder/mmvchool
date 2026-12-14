@@ -286,16 +286,20 @@ export const VehicleModule: React.FC = () => {
     vehicles.find(vehicle => vehicle.id === booking.vehicleId)?.driverName ||
     'รอจัดคนขับ';
 
-    const printVehicle = selectedBooking?.vehicleId
+  const printVehicle = selectedBooking?.vehicleId
     ? vehicles.find(vehicle => vehicle.id === selectedBooking.vehicleId)
     : undefined;
   const printVehicleName = selectedBooking?.isExternalRental
     ? 'รถเช่าภายนอก'
     : selectedBooking?.vehicleName?.trim() || printVehicle?.name?.trim() ||
       (selectedBooking?.vehicleId || selectedBooking?.licensePlate ? 'รถยนต์ส่วนกลาง' : 'ยังไม่จัดสรรรถ');
-  const printPlate = selectedBooking?.licensePlate?.trim() ||
+    const plateNumber = selectedBooking?.licensePlate?.trim() ||
     (!selectedBooking?.isExternalRental ? printVehicle?.licensePlate?.trim() : undefined);
-  const printDriverName = selectedBooking?.assignedDriverName?.trim() ||
+  const plateProvince = selectedBooking?.isExternalRental ? undefined : printVehicle?.province?.trim();
+  const printPlate = plateNumber && plateProvince && !plateNumber.includes(plateProvince)
+    ? plateNumber + ' ' + plateProvince
+    : plateNumber;
+const printDriverName = selectedBooking?.assignedDriverName?.trim() ||
     (selectedBooking?.assignedDriverId
       ? users.find(user => user.id === selectedBooking.assignedDriverId)?.name
       : !selectedBooking?.isExternalRental ? printVehicle?.driverName?.trim() : undefined) ||
@@ -1547,10 +1551,10 @@ const calendarYear = currentCalendarDate.getFullYear();
 
       {/* Modal: Official PDF Printable Form */}
       {showPrintModal && selectedBooking && createPortal(
-        <div className="vehicle-memo-overlay fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="vehicle-memo-dialog bg-white rounded-3xl max-w-3xl w-full p-8 shadow-2xl border border-slate-200 max-h-[95vh] overflow-y-auto space-y-6">
-            <div className="vehicle-memo-toolbar flex items-center justify-between pb-3 border-b border-slate-200">
-              <span className="text-xs font-bold text-slate-400">แบบพิมพ์เอกสารราชการทางการ</span>
+        <div className="vehicle-memo-overlay fixed inset-0 z-50 overflow-auto bg-slate-900/70 p-3 backdrop-blur-xs sm:p-5">
+          <div className="vehicle-memo-dialog mx-auto w-full max-w-[210mm] space-y-3">
+            <div className="vehicle-memo-toolbar sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-xl sm:px-5">
+              <span className="text-sm font-bold text-slate-800">ใบขอใช้รถส่วนกลาง (A4)</span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => window.print()}
@@ -1559,7 +1563,7 @@ const calendarYear = currentCalendarDate.getFullYear();
                   <Printer className="w-4 h-4" />
                   <span>พิมพ์เอกสาร (Print PDF)</span>
                 </button>
-                <button onClick={() => setShowPrintModal(false)} className="text-slate-400 p-1">
+                <button onClick={() => setShowPrintModal(false)} aria-label="ปิดแบบพิมพ์" className="text-slate-500 p-1">
                   <X className="w-4 h-4" />
                 </button>
               </div>

@@ -8,8 +8,6 @@ type Props = {
   plate?: string;
   driverName: string;
   driverPhone?: string;
-  approverName: string;
-  approverPosition: string;
 };
 
 const months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -26,7 +24,7 @@ function Blank({ children, width = '8ch' }: { children?: ReactNode; width?: stri
   return <span className="vehicle-memo-blank" style={{ minWidth: width }}>{children || <span className="vehicle-memo-empty" aria-hidden="true">&nbsp;</span>}</span>;
 }
 
-export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone, approverName, approverPosition }: Props) {
+export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone }: Props) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(1);
   useEffect(() => {
@@ -127,8 +125,6 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
         </div>
         <div>
           <p>ลงชื่อ <Blank width="18ch" /></p>
-          <p>( {approverName} )</p>
-          <p>{approverPosition}</p>
         </div>
       </div>
 </article>

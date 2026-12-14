@@ -8,7 +8,8 @@ type Props = {
   plate?: string;
   driverName: string;
   driverPhone?: string;
-  reviewerName?: string;
+  approverName: string;
+  approverPosition: string;
 };
 
 const months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -25,7 +26,7 @@ function Blank({ children, width = '8ch' }: { children?: ReactNode; width?: stri
   return <span className="vehicle-memo-blank" style={{ minWidth: width }}>{children || <span className="vehicle-memo-empty" aria-hidden="true">&nbsp;</span>}</span>;
 }
 
-export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone, reviewerName }: Props) {
+export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone, approverName, approverPosition }: Props) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(1);
   useEffect(() => {
@@ -63,9 +64,9 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
         .vehicle-request-memo p{margin:0 0 1.25mm}
         .vehicle-memo-blank{display:inline-block;max-width:100%;border-bottom:1px dotted #444;padding:0 .2em}
         .vehicle-memo-blank:has(> .vehicle-memo-empty){display:inline-block}
-        .vehicle-memo-signatures{margin:4mm 0 0 auto;width:min(100%,90mm);text-align:center;break-inside:avoid}
+        .vehicle-memo-signatures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6mm;margin-top:7mm;text-align:center;break-inside:avoid}
         .vehicle-memo-signatures p{margin-bottom:1mm}
-        .vehicle-memo-signatures div+div{margin-top:5mm}
+        .vehicle-memo-signatures .vehicle-memo-blank{max-width:58%}
         .vehicle-memo-empty{display:inline-block}
         @media print{
           @page{size:A4 portrait;margin:10mm 18mm 8mm}
@@ -119,19 +120,18 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
       </section>
 
       <p className="indent-8">จึงเรียนมาเพื่อโปรดพิจารณา</p>
-      <div className="vehicle-memo-signatures">
+            <div className="vehicle-memo-signatures">
         <div>
-          <p>ลงชื่อ <Blank width="28ch" /> ผู้ขอใช้รถ</p>
+          <p>ลงชื่อ <Blank width="18ch" /> ผู้ขอใช้รถ</p>
           <p>( {booking.userName} )</p>
-          <p>วันที่ <Blank width="5ch" /> / <Blank width="5ch" /> / <Blank width="5ch" /></p>
         </div>
         <div>
-          <p>ลงชื่อ <Blank width="28ch" /></p>
-          <p>( {reviewerName || <Blank width="25ch" />} )</p>
-          <p>หัวหน้างานยานพาหนะและบริการสาธารณะ</p>
+          <p>ลงชื่อ <Blank width="18ch" /> ผู้มีอำนาจสั่งการ</p>
+          <p>( {approverName} )</p>
+          <p>{approverPosition}</p>
         </div>
       </div>
-    </article>
+</article>
     </div>
   );
 }

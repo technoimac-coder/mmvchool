@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { VehicleBooking } from '../types';
 
 type Props = {
@@ -26,6 +26,18 @@ function Blank({ children, width = '8ch' }: { children?: ReactNode; width?: stri
 }
 
 export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone, reviewerName }: Props) {
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return;
+    const measure = () => setPreviewScale(Math.min(1, preview.clientWidth / (210 * 96 / 25)));
+    const observer = new ResizeObserver(measure);
+    observer.observe(preview);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
   const [createdDay, createdMonth, createdYear] = dateParts(booking.createdAt);
   const [startDay, startMonth, startYear] = dateParts(booking.startDate);
   const [endDay, endMonth, endYear] = dateParts(booking.endDate);
@@ -39,25 +51,29 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
   const knownPassengerCounts = passengers.length === booking.passengerCount;
 
   return (
-    <article className="vehicle-request-memo" lang="th">
+    <div ref={previewRef} className="vehicle-memo-preview">
+    <article className="vehicle-request-memo" lang="th" style={{ zoom: previewScale }}>
       <style>{`
         @font-face{font-family:VehicleSarabun;src:url('/fonts/th-sarabun-psk-regular.ttf') format('truetype');font-weight:400}
         @font-face{font-family:VehicleSarabun;src:url('/fonts/th-sarabun-psk-bold.ttf') format('truetype');font-weight:700}
-        .vehicle-request-memo{font:16pt/1.25 VehicleSarabun,Tahoma,sans-serif;color:#000;background:#fff;overflow-wrap:anywhere}
-        .vehicle-request-memo p{margin:0 0 2mm}
+        .vehicle-memo-preview{width:100%;display:flex;justify-content:center}
+        .vehicle-request-memo{box-sizing:border-box;flex:none;width:210mm;min-height:297mm;padding:10mm 18mm 8mm;font:14pt/1.28 VehicleSarabun,Tahoma,sans-serif;color:#111;background:#fff;overflow-wrap:anywhere;box-shadow:0 12px 28px #0003}
+        .vehicle-request-memo h2{font-size:26pt;font-weight:700}
+        .vehicle-memo-passengers{border-bottom:1px dotted #444;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+        .vehicle-request-memo p{margin:0 0 1.25mm}
         .vehicle-memo-blank{display:inline-block;max-width:100%;border-bottom:1px dotted #444;padding:0 .2em}
         .vehicle-memo-blank:has(> .vehicle-memo-empty){display:inline-block}
         .vehicle-memo-signatures{margin:4mm 0 0 auto;width:min(100%,90mm);text-align:center;break-inside:avoid}
         .vehicle-memo-signatures p{margin-bottom:1mm}
-        .vehicle-memo-signatures div+div{margin-top:7mm}
+        .vehicle-memo-signatures div+div{margin-top:5mm}
         .vehicle-memo-empty{display:inline-block}
         @media print{
-          @page{size:A4 portrait;margin:14mm 18mm}
+          @page{size:A4 portrait;margin:10mm 18mm 8mm}
           html,body{margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important}
           body:has(> .vehicle-memo-overlay) > :not(.vehicle-memo-overlay){display:none!important}
           .vehicle-memo-overlay,.vehicle-memo-dialog{position:static!important;display:block!important;width:auto!important;max-width:none!important;height:auto!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important;box-shadow:none!important;border:0!important}
           .vehicle-memo-toolbar{display:none!important}
-          .vehicle-request-memo{margin:0!important}
+          .vehicle-memo-preview{display:block!important}.vehicle-request-memo{zoom:1!important;width:auto!important;min-height:0!important;margin:0!important;padding:0!important;box-shadow:none!important}
         }
       `}</style>
       <header className="mb-3 border-b border-black pb-2">
@@ -85,7 +101,7 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
       <p>จำนวนผู้โดยสาร ครู <Blank>{teachers.length || (knownPassengerCounts ? '0' : undefined)}</Blank> คน
         {' '}นักเรียน <Blank>{students.length || (knownPassengerCounts ? '0' : undefined)}</Blank> คน
         {' '}รวม <strong>{booking.passengerCount}</strong> คน
-        {passengers.length > 0 && <> ดังนี้ <Blank>{passengers.join(', ')}</Blank></>}
+        {passengers.length > 0 && <> ดังนี้ <span className="vehicle-memo-passengers">{passengers.join(', ')}</span></>}
       </p>
       <p>ในวันที่ <Blank>{startDay}</Blank> เดือน <Blank>{startMonth}</Blank> พ.ศ. <Blank>{startYear}</Blank>
         {' '}เวลาออกเดินทาง <Blank>{booking.startTime}</Blank> น.</p>
@@ -116,5 +132,6 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
         </div>
       </div>
     </article>
+    </div>
   );
 }

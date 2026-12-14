@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { VehicleRequestMemo } from '../VehicleRequestMemo';
 import { useApp } from '../../context/AppContext';
 import { VehicleBooking, Vehicle } from '../../types';
 import { getPipelineAssignee } from '../../config/approvalWorkflow';
@@ -62,7 +64,6 @@ export const VehicleModule: React.FC = () => {
   const vehicleDeputyId = getPipelineAssignee(pipelinesConfig, 'pipe-vehicle', 3, 'MMV04');
   const vehicleApprover = users.find(user => user.id === vehicleDeputyId);
   const vehicleApproverName = vehicleApprover?.name || 'ผู้อนุมัติที่กำหนดในระบบ';
-  const vehicleApproverPosition = vehicleApprover?.position || 'ผู้มีอำนาจสั่งการ';
   const canReviewVehicle = currentUser.id === vehicleReviewerId;
   const canApproveVehicle = currentUser.id === vehicleDeputyId;
 
@@ -285,7 +286,22 @@ export const VehicleModule: React.FC = () => {
     vehicles.find(vehicle => vehicle.id === booking.vehicleId)?.driverName ||
     'รอจัดคนขับ';
 
-  const calendarYear = currentCalendarDate.getFullYear();
+    const printVehicle = selectedBooking?.vehicleId
+    ? vehicles.find(vehicle => vehicle.id === selectedBooking.vehicleId)
+    : undefined;
+  const printVehicleName = selectedBooking?.isExternalRental
+    ? 'รถเช่าภายนอก'
+    : selectedBooking?.vehicleName?.trim() || printVehicle?.name?.trim() ||
+      (selectedBooking?.vehicleId || selectedBooking?.licensePlate ? 'รถยนต์ส่วนกลาง' : 'ยังไม่จัดสรรรถ');
+  const printPlate = selectedBooking?.licensePlate?.trim() ||
+    (!selectedBooking?.isExternalRental ? printVehicle?.licensePlate?.trim() : undefined);
+  const printDriverName = selectedBooking?.assignedDriverName?.trim() ||
+    (selectedBooking?.assignedDriverId
+      ? users.find(user => user.id === selectedBooking.assignedDriverId)?.name
+      : !selectedBooking?.isExternalRental ? printVehicle?.driverName?.trim() : undefined) ||
+    'ยังไม่ระบุพนักงานขับรถ';
+
+const calendarYear = currentCalendarDate.getFullYear();
   const calendarMonth = currentCalendarDate.getMonth();
   const daysInMonth = getDaysInMonth(calendarYear, calendarMonth);
   const firstDay = getFirstDayOfMonth(calendarYear, calendarMonth);
@@ -1530,10 +1546,10 @@ export const VehicleModule: React.FC = () => {
       )}
 
       {/* Modal: Official PDF Printable Form */}
-      {showPrintModal && selectedBooking && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-3xl w-full p-8 shadow-2xl border border-slate-200 max-h-[95vh] overflow-y-auto space-y-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+      {showPrintModal && selectedBooking && createPortal(
+        <div className="vehicle-memo-overlay fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="vehicle-memo-dialog bg-white rounded-3xl max-w-3xl w-full p-8 shadow-2xl border border-slate-200 max-h-[95vh] overflow-y-auto space-y-6">
+            <div className="vehicle-memo-toolbar flex items-center justify-between pb-3 border-b border-slate-200">
               <span className="text-xs font-bold text-slate-400">แบบพิมพ์เอกสารราชการทางการ</span>
               <div className="flex items-center gap-2">
                 <button
@@ -1549,44 +1565,18 @@ export const VehicleModule: React.FC = () => {
               </div>
             </div>
 
-            {/* Official Document Paper Preview */}
-            <div className="p-8 border border-slate-300 rounded-xl bg-white shadow-inner font-serif text-slate-900 space-y-6 text-sm leading-relaxed">
-              <div className="text-center space-y-1">
-                <img src="/school-logo.png" alt="ตราโรงเรียนมกุฎเมืองราชวิทยาลัย" className="w-16 h-16 object-contain mx-auto mb-2" />
-                <div className="text-xl font-bold font-sans tracking-wide">โรงเรียนมกุฎเมืองราชวิทยาลัย</div>
-                <div className="text-sm font-semibold">ใบขออนุญาตใช้รถยนต์ส่วนกลาง</div>
-                <div className="text-xs text-slate-500 font-mono">เลขที่คำขอ: {selectedBooking.id}</div>
-              </div>
-
-              <div className="text-right text-xs">
-                วันที่ <strong>{selectedBooking.startDate}</strong>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <p>
-                  เรียน <strong>ผู้อำนวยการโรงเรียนมกุฎเมืองราชวิทยาลัย</strong>
-                </p>
-                <p className="indent-8">
-                  ข้าพเจ้า <strong>{selectedBooking.userName}</strong> สังกัด <strong>{selectedBooking.department}</strong> มีความประสงค์ขอใช้รถยนต์ส่วนกลางของโรงเรียน เพื่อ <strong>{selectedBooking.purpose}</strong> ณ <strong>{selectedBooking.destination}</strong>
-                </p>
-                <p className="indent-8">
-                  โดยออกเดินทางวันที่ <strong>{selectedBooking.startDate}</strong> เวลา <strong>{selectedBooking.startTime} น.</strong> และเดินทางกลับถึงโรงเรียนในวันที่ <strong>{selectedBooking.endDate}</strong> เวลา <strong>{selectedBooking.endTime} น.</strong> มีผู้ร่วมเดินทางรวมทั้งสิ้น <strong>{selectedBooking.passengerCount}</strong> คน
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-6 pt-6 text-xs text-center">
-                <div className="space-y-8">
-                  <p>ลงชื่อ.......................................................... ผู้ขอใช้รถ</p>
-                  <p>({selectedBooking.userName})</p>
-                </div>
-                <div className="space-y-8">
-                  <p>ลงชื่อ.......................................................... ผู้มีอำนาจสั่งการ</p>
-                  <p>({vehicleApproverName})<br/>{vehicleApproverPosition}</p>
-                </div>
-              </div>
-            </div>
+            <VehicleRequestMemo
+              booking={selectedBooking}
+              requesterPosition={users.find(user => user.id === selectedBooking.userId)?.position}
+              vehicleName={printVehicleName}
+              plate={printPlate}
+              driverName={printDriverName}
+              driverPhone={selectedBooking.assignedDriverPhone}
+              reviewerName={selectedBooking.adminReview?.approvedBy || users.find(user => user.id === vehicleReviewerId)?.name}
+            />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

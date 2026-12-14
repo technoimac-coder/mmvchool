@@ -209,6 +209,21 @@ export const documentWorkflowsApi = {
   },
 };
 
+export const timetableApi = {
+  async updateProfile<T>(changes: {
+    schedule_profile_id: string;
+    previous_course_code: string | null;
+    teacher_id: string | null;
+    course_code: string | null;
+  }): Promise<T[]> {
+    const result = await request<{ status: 'success'; data: T[] }>(
+      '/api/timetable.php',
+      { method: 'POST', body: JSON.stringify(changes) }
+    );
+    return result.data;
+  },
+};
+
 export const usersApi = {
   async list(): Promise<User[]> {
     const result = await request<{ status: 'success'; data: User[] }>('/api/users.php');

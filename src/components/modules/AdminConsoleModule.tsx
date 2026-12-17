@@ -1,5 +1,6 @@
 'use client';
 
+import { getPersonnelOptions, keepCurrentOption } from '../../lib/personnelOptions';
 import { comparePersonnelRank } from '../../lib/personnelSort';
 
 import React, { useState, useEffect } from 'react';
@@ -129,6 +130,7 @@ export const AdminConsoleModule: React.FC = () => {
     savePipelinesConfig,
     refreshAcademicPeriod,
   } = useApp();
+  const { personnelPositions, personnelDepartments, personnelWorkGroups } = getPersonnelOptions(users);
 
   const [activeTab, setActiveTab] = useState<'workflows' | 'fleet' | 'rooms' | 'users' | 'school' | 'backup' | 'logs' | 'line' | 'notifications'>('workflows');
   const [searchQuery, setSearchQuery] = useState('');
@@ -525,7 +527,7 @@ export const AdminConsoleModule: React.FC = () => {
   const addUserAssignment = () => {
     if (!editingUser) return;
     const assignment: UserAssignment = {
-      group: 'กลุ่มบริหารวิชาการ',
+      group: personnelWorkGroups[0] || '',
       role: '',
       duty: '',
       description: '',
@@ -2026,21 +2028,29 @@ export const AdminConsoleModule: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">ตำแหน่ง</label>
-                  <input
-                    type="text"
+                  <select
+                    required
+                    aria-label="เลือกตำแหน่ง"
                     value={editingUser.position}
                     onChange={(e) => setEditingUser({ ...editingUser, position: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium text-slate-800"
-                  />
+                  >
+                        <option value="">เลือกตำแหน่ง</option>
+                        {keepCurrentOption(personnelPositions, editingUser.position).map(option => <option key={option} value={option}>{option}</option>)}
+                      </select>
                 </div>
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">กลุ่มสาระ / ฝ่ายงาน</label>
-                  <input
-                    type="text"
+                  <select
+                    required
+                    aria-label="เลือกกลุ่มสาระ / ฝ่ายงาน / กลุ่มงาน"
                     value={editingUser.department}
                     onChange={(e) => setEditingUser({ ...editingUser, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium text-slate-800"
-                  />
+                  >
+                        <option value="">เลือกกลุ่มสาระ / ฝ่ายงาน / กลุ่มงาน</option>
+                        {keepCurrentOption(personnelDepartments, editingUser.department).map(option => <option key={option} value={option}>{option}</option>)}
+                      </select>
                 </div>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
@@ -2060,13 +2070,9 @@ export const AdminConsoleModule: React.FC = () => {
                           onChange={(e) => updateUserAssignment(index, 'group', e.target.value)}
                           className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs"
                         >
-                          <option value="กลุ่มบริหารวิชาการ">กลุ่มบริหารวิชาการ</option>
-                          <option value="กลุ่มบริหารงานบุคคล">กลุ่มบริหารงานบุคคล</option>
-                          <option value="กลุ่มบริหารงานงบประมาณ">กลุ่มบริหารงานงบประมาณ</option>
-                          <option value="กลุ่มบริหารงานทั่วไป">กลุ่มบริหารงานทั่วไป</option>
-                          <option value="สำนักอำนวยการ">สำนักอำนวยการ</option>
-                          <option value="กิจกรรมพัฒนาผู้เรียน">กิจกรรมพัฒนาผู้เรียน</option>
-                        </select>
+                          <option value="" disabled>เลือกกลุ่มงาน</option>
+                        {keepCurrentOption(personnelWorkGroups, assignment.group).map(group => <option key={group} value={group}>{group}</option>)}
+                      </select>
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-bold text-slate-500">ชื่องาน</label>

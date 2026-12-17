@@ -1,6 +1,7 @@
 'use client';
 
-import { comparePersonnelRank } from '../../lib/personnelSort';
+import { getPersonnelOptions, keepCurrentOption } from '../../lib/personnelOptions';
+import { comparePersonnelPosition } from '../../lib/personnelSort';
 
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -25,6 +26,7 @@ import {
 
 export const PersonnelModule: React.FC = () => {
   const { users, updateUser, setUsersList, currentUser, addToast } = useApp();
+  const { personnelPositions, personnelDepartments, personnelWorkGroups } = getPersonnelOptions(users);
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'director';
 
   // 16 exact categories from screenshots
@@ -451,7 +453,7 @@ export const PersonnelModule: React.FC = () => {
     leaveQuota: { sick: 30, personal: 15 }
   });
 
-  const [newAssignmentGroup, setNewAssignmentGroup] = useState('กลุ่มบริหารวิชาการ');
+  const [newAssignmentGroup, setNewAssignmentGroup] = useState('');
   const [newAssignmentRole, setNewAssignmentRole] = useState('');
   const [newAssignmentDesc, setNewAssignmentDesc] = useState('');
   const [newAssignmentOrder, setNewAssignmentOrder] = useState('');
@@ -536,10 +538,10 @@ export const PersonnelModule: React.FC = () => {
     return isMainDept || hasSubjAssign;
   });
 
-  const activeMembers = membersForCategory(activeCategory).sort(comparePersonnelRank);
+  const activeMembers = membersForCategory(activeCategory).sort(comparePersonnelPosition);
 
   const exportPersonnel = async () => {
-    const people = [...(exportCategory === 'all' ? personnelList : membersForCategory(exportCategory))].sort(comparePersonnelRank);
+    const people = [...(exportCategory === 'all' ? personnelList : membersForCategory(exportCategory))].sort(comparePersonnelPosition);
     if (!people.length) { addToast('ไม่พบรายชื่อในกลุ่มที่เลือก', 'error'); return; }
     setExporting(true);
     try {
@@ -702,7 +704,7 @@ export const PersonnelModule: React.FC = () => {
     const currentAssignments = formData.assignments || [];
     const previous = editingAssignmentIndex === null ? undefined : currentAssignments[editingAssignmentIndex];
     const assignment = {
-      group: newAssignmentGroup || 'กลุ่มบริหารวิชาการ',
+      group: newAssignmentGroup || personnelWorkGroups[0] || '',
       role: newAssignmentRole.trim(),
       duty: newAssignmentDesc.trim() || previous?.duty || previous?.description,
       description: newAssignmentDesc.trim() || previous?.description,
@@ -724,7 +726,7 @@ export const PersonnelModule: React.FC = () => {
     const assignment = formData.assignments?.[index];
     if (!assignment) return;
     setEditingAssignmentIndex(index);
-    setNewAssignmentGroup(assignment.group || 'กลุ่มบริหารวิชาการ');
+    setNewAssignmentGroup(assignment.group || '');
     setNewAssignmentRole(assignment.role || assignment.duty || '');
     setNewAssignmentDesc(assignment.duty || assignment.description || '');
     setNewAssignmentOrder(assignment.orderNo || assignment.orderRef || '');
@@ -1123,30 +1125,34 @@ export const PersonnelModule: React.FC = () => {
                     </div>
                     <div>
                       <label className="block text-slate-700 font-bold mb-1">ตำแหน่ง</label>
-                      <input
-                        type="text"
+                      <select
+                        aria-label="เลือกตำแหน่ง"
                         required
                         disabled={!isAdmin}
                         value={formData.position || ''}
                         onChange={(e) => setFormData({ ...formData, position: e.target.value })}
-                        placeholder="เช่น ครูชำนาญการพิเศษ"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 outline-hidden font-medium text-slate-800 disabled:opacity-85 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
-                      />
+                      >
+                        <option value="">เลือกตำแหน่ง</option>
+                        {keepCurrentOption(personnelPositions, formData.position).map(option => <option key={option} value={option}>{option}</option>)}
+                      </select>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-slate-700 font-bold mb-1">กลุ่มสาระ/กลุ่มงาน</label>
-                      <input
-                        type="text"
+                      <select
+                        aria-label="เลือกกลุ่มสาระ / ฝ่ายงาน / กลุ่มงาน"
                         required
                         disabled={!isAdmin}
                         value={formData.department || ''}
                         onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                        placeholder="เช่น กลุ่มสาระคณิตศาสตร์"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 outline-hidden font-medium text-slate-800 disabled:opacity-85 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
-                      />
+                      >
+                        <option value="">เลือกกลุ่มสาระ / ฝ่ายงาน / กลุ่มงาน</option>
+                        {keepCurrentOption(personnelDepartments, formData.department).map(option => <option key={option} value={option}>{option}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-slate-700 font-bold mb-1">ประเภทบุคลากร</label>
@@ -1246,16 +1252,12 @@ export const PersonnelModule: React.FC = () => {
                     <div className="sm:col-span-3">
                       <label className="block text-[10px] text-slate-500 font-bold mb-1">กลุ่มงานใหญ่</label>
                       <select
-                        value={newAssignmentGroup}
+                        value={newAssignmentGroup || personnelWorkGroups[0] || ''}
                         onChange={(e) => setNewAssignmentGroup(e.target.value)}
                         className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs font-semibold text-slate-800 outline-hidden"
                       >
-                        <option value="กลุ่มบริหารวิชาการ">กลุ่มบริหารวิชาการ</option>
-                        <option value="กลุ่มบริหารงานบุคคล">กลุ่มบริหารงานบุคคล</option>
-                        <option value="กลุ่มบริหารงบประมาณ">กลุ่มบริหารงบประมาณ</option>
-                        <option value="กลุ่มบริหารงานทั่วไป">กลุ่มบริหารงานทั่วไป</option>
-                        <option value="สำนักอำนวยการ">สำนักอำนวยการ</option>
-                        <option value="กิจกรรมพัฒนาผู้เรียน">กิจกรรมพัฒนาผู้เรียน</option>
+                        <option value="" disabled>เลือกกลุ่มงาน</option>
+                        {keepCurrentOption(personnelWorkGroups, newAssignmentGroup).map(group => <option key={group} value={group}>{group}</option>)}
                       </select>
                     </div>
 

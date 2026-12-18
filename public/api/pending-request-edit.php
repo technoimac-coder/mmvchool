@@ -26,9 +26,7 @@ function pending_request_install(PDO $db,string $module): void {
     }
     if ($module==='leave') {
         $typeRow=$db->query("SHOW COLUMNS FROM leave_requests LIKE 'total_days'")->fetch(PDO::FETCH_ASSOC);
-        if ($typeRow && !str_starts_with(strtolower((string)$typeRow['Type']), 'decimal')) {
-            $db->exec('ALTER TABLE leave_requests MODIFY COLUMN total_days decimal(8,1) NOT NULL');
-        }
+        if ($typeRow && !str_starts_with(strtolower((string)$typeRow['Type']), 'decimal')) $db->exec('ALTER TABLE leave_requests MODIFY COLUMN total_days decimal(8,1) NOT NULL');
     }
     if($module==='substitute'&&!in_array('first_action_at',$columns,true)) {
         $db->exec("UPDATE substitute_teachings s SET first_action_at=NOW() WHERE acknowledged_at IS NOT NULL OR rejected_at IS NOT NULL OR stage<>'pending_ack' OR EXISTS(SELECT 1 FROM notifications n WHERE BINARY n.related_id=BINARY s.id AND n.module='substitute' AND n.title LIKE '%ปฏิเสธ%')");
@@ -102,7 +100,7 @@ function pending_request_changes(PDO $db,string $module,array $row,array $input)
     $changes=[];
     $fields=match($module){
         'leave'=>['writtenAt'=>'written_at','organization'=>'organization','userPosition'=>'user_position','leaveType'=>'leave_type','otherLeaveDetails'=>'other_leave_details','startDate'=>'start_date','endDate'=>'end_date','reason'=>'reason','contactAddress'=>'contact_address','contactPhone'=>'contact_phone'],
-        'official_duty'=>['title'=>'title','location'=>'location','organizer'=>'organizer','startDate'=>'start_date','endDate'=>'end_date','vehicleType'=>'vehicle_type','supervisorName'=>'supervisor_name','personalLicensePlate'=>'personal_license_plate','budgetType'=>'budget_type','budgetCustomText'=>'budget_custom_text'],
+        'official_duty'=>['title'=>'title','location'=>'location','organizer'=>'organizer','startDate'=>'start_date','endDate'=>'end_date','departureTime'=>'departure_time','returnTime'=>'return_time','vehicleType'=>'vehicle_type','supervisorName'=>'supervisor_name','personalLicensePlate'=>'personal_license_plate','budgetType'=>'budget_type','budgetCustomText'=>'budget_custom_text'],
         'room'=>['title'=>'title','date'=>'booking_date','startTime'=>'start_time','endTime'=>'end_time','layoutStyle'=>'layout_style','snackDetails'=>'snack_details'],
         'repair'=>['category'=>'category','title'=>'title','description'=>'description','location'=>'location','building'=>'building','floor'=>'floor','roomNumber'=>'room_number','urgency'=>'urgency'],
         'substitute'=>['date'=>'teaching_date','time'=>'teaching_time','gradeLevel'=>'grade_level','subjectCode'=>'subject_code','subjectName'=>'subject_name','assignedWork'=>'assigned_work','leaveReason'=>'leave_reason'],
@@ -165,12 +163,7 @@ function pending_request_changes(PDO $db,string $module,array $row,array $input)
         if($changes['photo_url']!==''&&!preg_match('~^(data:image/(png|jpeg|webp);base64,|https://|/storage/)~',$changes['photo_url']))throw new PendingRequestError('รูปภาพไม่ถูกต้อง',422,'invalid_photo');
     }
     if($module==='substitute'){
-        pending_request_date($changes['teaching_date']);
-        $periodLabel=pending_request_text($input,'periodLabel',10,true);
-        if(!preg_match('/^([1-8])(?:-([1-8]))?$/D',$periodLabel,$periodMatch))throw new PendingRequestError('กรุณาระบุคาบ 1-8 หรือช่วงคาบ เช่น 4-5',422,'invalid_period');
-        $period=(int)$periodMatch[1];$periodEnd=isset($periodMatch[2])&&$periodMatch[2]!==''?(int)$periodMatch[2]:$period;
-        if($periodEnd<$period)throw new PendingRequestError('คาบสิ้นสุดต้องไม่น้อยกว่าคาบเริ่มต้น',422,'invalid_period_range');
-        $changes['period']=$period;$changes['period_label']=$periodLabel;$changes['period_end']=$periodEnd;
+        pending_request_date($changes['teaching_date']);$period=filter_var($input['period']??null,FILTER_VALIDATE_INT);if($period===false||$period<1||$period>8)throw new PendingRequestError('คาบเรียนต้องอยู่ระหว่าง 1–8',422,'invalid_period');$changes['period']=$period;
         foreach(['originalTeacherId'=>'original_teacher','substituteTeacherId'=>'substitute_teacher'] as $key=>$prefix){$q=$db->prepare("SELECT id,name FROM users WHERE id=? AND status='active'");$q->execute([pending_request_text($input,$key,20,true)]);$teacher=$q->fetch(PDO::FETCH_ASSOC);if(!$teacher)throw new PendingRequestError('บัญชีครูไม่พร้อมใช้งาน',422,'invalid_teacher');$changes[$prefix.'_id']=$teacher['id'];$changes[$prefix.'_name']=$teacher['name'];}
         if($changes['original_teacher_id']===$changes['substitute_teacher_id'])throw new PendingRequestError('ครูประจำวิชากับครูสอนแทนต้องเป็นคนละคน',422,'same_teacher');
     }
@@ -210,7 +203,7 @@ function pending_request_update(PDO $db,array $user,string $module,string $id,ar
         if ($secretaryReturn) $different[] = 'secretary_return_resubmitted';
         $assignments=implode(',',array_map(static fn(string $key):string=>"{$key}=?",array_keys($changes)));
         $firstActionGuard=$secretaryReturn?'':' AND first_action_at IS NULL';
-        $resetSecretary = $secretaryReturn ? ",status='pending',current_stage='secretary_ack',secretary_ack=NULL,first_action_at=NULL" : '';
+        $resetSecretary=$secretaryReturn?",status='pending',current_stage='secretary_ack',secretary_ack=NULL,first_action_at=NULL":'';
         $q=$db->prepare("UPDATE {$table} SET {$assignments}{$resetSecretary},request_version=request_version+1,request_updated_at=NOW() WHERE id=? AND request_version=?{$firstActionGuard}");
         $q->execute([...array_values($changes),$id,(int)($row['request_version']??1)]);if($q->rowCount()!==1)throw new PendingRequestError('ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่');
         $q=$db->prepare('INSERT INTO request_edit_history(module,request_id,request_version,actor_id,client_request_id,payload_hash,changed_fields) VALUES(?,?,?,?,?,?,?)');$q->execute([$module,$id,(int)($row['request_version']??1)+1,$user['id'],$requestId,$hash,json_encode($different)]);

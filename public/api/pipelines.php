@@ -13,31 +13,32 @@ $database->exec("CREATE TABLE IF NOT EXISTS approval_pipelines (
   updated_by varchar(20) DEFAULT NULL,
   updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-ensure_official_duty_pipeline($database);
 
-// Migrate saved room-booking workflows so the existing database also uses
-// the secretary acknowledgement stage instead of the former deputy stage.
-$roomPipelineStatement = $database->prepare('SELECT pipeline_json FROM approval_pipelines WHERE pipeline_id = ? LIMIT 1');
-$roomPipelineStatement->execute(['pipe-room']);
-$roomPipelineJson = $roomPipelineStatement->fetchColumn();
+// Keep existing room-booking workflows in sync with the current secretary
+// acknowledgement stage. This runs on every API request and only updates
+// installations that still contain the former deputy stage.
+$roomPipelineQuery = $database->prepare('SELECT pipeline_json FROM approval_pipelines WHERE pipeline_id = ? LIMIT 1');
+$roomPipelineQuery->execute(['pipe-room']);
+$roomPipelineJson = $roomPipelineQuery->fetchColumn();
 if (is_string($roomPipelineJson) && $roomPipelineJson !== '') {
     $roomPipeline = json_decode($roomPipelineJson, true);
-    if (is_array($roomPipeline) && is_array($roomPipeline['steps'] ?? null)) {
-        $roomChanged = false;
-        foreach ($roomPipeline['steps'] as &$roomStep) {
-            if ((int) ($roomStep['stepNumber'] ?? 0) !== 2) continue;
-            if ((string) ($roomStep['stepName'] ?? '') === 'รองผู้อำนวยการฝ่ายทั่วไป ตรวจสอบ & อนุมัติขั้นต้น') {
-                $roomStep['stepName'] = 'เลขานุการ รับทราบ';
-                $roomStep['assignedUserId'] = 'MMV14';
-                $roomStep['description'] = 'เลขานุการรับทราบคำขอใช้สถานที่และส่งต่อขั้นตอนถัดไป';
-                $roomChanged = true;
-            }
-        }
-        unset($roomStep);
-        if ($roomChanged) {
-            $roomPipelineStatement = $database->prepare('UPDATE approval_pipelines SET pipeline_json = ? WHERE pipeline_id = ?');
-            $roomPipelineStatement->execute([json_encode($roomPipeline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'pipe-room']);
-        }
+    $roomSteps = is_array($roomPipeline['steps'] ?? null) ? $roomPipeline['steps'] : [];
+    $roomChanged = false;
+    foreach ($roomSteps as &$roomStep) {
+        if ((int) ($roomStep['stepNumber'] ?? 0) !== 2) continue;
+        if ((string) ($roomStep['stepName'] ?? '') !== 'รองผู้อำนวยการฝ่ายทั่วไป ตรวจสอบ & อนุมัติขั้นต้น') continue;
+        $roomStep['stepName'] = 'เลขานุการ รับทราบ';
+        $roomStep['assignedUserId'] = 'MMV14';
+        $roomStep['description'] = 'เลขานุการรับทราบคำขอใช้สถานที่และส่งต่อขั้นตอนถัดไป';
+        $roomChanged = true;
+    }
+    unset($roomStep);
+    if ($roomChanged) {
+        $updateRoomPipeline = $database->prepare('UPDATE approval_pipelines SET pipeline_json = ? WHERE pipeline_id = ?');
+        $updateRoomPipeline->execute([
+            json_encode(array_merge($roomPipeline, ['steps' => $roomSteps]), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'pipe-room',
+        ]);
     }
 }
 
@@ -60,6 +61,50 @@ $insertForeignLeavePipeline->execute([
     'pipe-leave-foreign',
     json_encode($foreignLeavePipeline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
 ]);
+
+// Keep existing installations in sync with the leave workflow: insert a
+// configurable secretary acknowledgement before the existing leave review.
+$leavePipelineQuery = $database->prepare('SELECT pipeline_json FROM approval_pipelines WHERE pipeline_id = ? LIMIT 1');
+$leavePipelineQuery->execute(['pipe-leave']);
+$leavePipelineJson = $leavePipelineQuery->fetchColumn();
+if (is_string($leavePipelineJson) && $leavePipelineJson !== '') {
+    $leavePipeline = json_decode($leavePipelineJson, true);
+    $leaveSteps = is_array($leavePipeline['steps'] ?? null) ? $leavePipeline['steps'] : [];
+    $hasSecretary = false;
+    foreach ($leaveSteps as $step) if ((string)($step['stepName'] ?? '') === 'เลขานุการ รับทราบใบลา') $hasSecretary = true;
+    if (!$hasSecretary && count($leaveSteps) >= 4) {
+        $leaveSteps = [
+            ['stepNumber'=>1,'stepName'=>'ผู้ยื่นใบลา','assignedUserId'=>'','description'=>'ครูผู้ขอลากรอกข้อมูลในระบบ'],
+            ['stepNumber'=>2,'stepName'=>'เลขานุการ รับทราบใบลา','assignedUserId'=>'MMV14','description'=>'เลขานุการรับทราบข้อมูลผู้ลา แล้วส่งต่อให้ผู้ตรวจสอบใบลา (ไม่ใช่ขั้นอนุมัติ)'],
+            ['stepNumber'=>3,'stepName'=>'ผู้ตรวจสอบใบลา','assignedUserId'=>(string)($leaveSteps[1]['assignedUserId'] ?? 'MMV14'),'description'=>'ตรวจสอบวันลาคงเหลือ สถิติการลา และข้อมูลถูกต้อง'],
+            ['stepNumber'=>4,'stepName'=>'รองผู้อำนวยการ พิจารณาอนุญาต','assignedUserId'=>(string)($leaveSteps[2]['assignedUserId'] ?? 'MMV04'),'description'=>'รอง ผอ. พิจารณาและลงนามอนุญาต'],
+            ['stepNumber'=>5,'stepName'=>'ผู้อำนวยการ อนุมัติขั้นสุดท้าย','assignedUserId'=>(string)($leaveSteps[3]['assignedUserId'] ?? 'MMV01'),'description'=>'ผอ. ลงนามอนุมัติคำสั่ง'],
+        ];
+        $updateLeavePipeline = $database->prepare('UPDATE approval_pipelines SET pipeline_json = ?, updated_by = ? WHERE pipeline_id = ?');
+        $updateLeavePipeline->execute([json_encode(array_merge($leavePipeline, ['steps'=>$leaveSteps]), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), null, 'pipe-leave']);
+    }
+}
+
+// Add the configurable secretary acknowledgement to existing official-duty workflows.
+$dutyPipelineQuery = $database->prepare('SELECT pipeline_json FROM approval_pipelines WHERE pipeline_id = ? LIMIT 1');
+$dutyPipelineQuery->execute(['pipe-duty']);
+$dutyPipelineJson = $dutyPipelineQuery->fetchColumn();
+if (is_string($dutyPipelineJson) && $dutyPipelineJson !== '') {
+    $dutyPipeline = json_decode($dutyPipelineJson, true);
+    $dutySteps = is_array($dutyPipeline['steps'] ?? null) ? $dutyPipeline['steps'] : [];
+    $hasDutySecretary = false;
+    foreach ($dutySteps as $step) if ((string)($step['stepName'] ?? '') === 'เลขานุการ รับทราบคำขอไปราชการ') $hasDutySecretary = true;
+    if (!$hasDutySecretary && count($dutySteps) >= 3) {
+        $dutySteps = [
+            ['stepNumber'=>1,'stepName'=>'ผู้ยื่นคำขอไปราชการ','assignedUserId'=>'','description'=>'ครูกรอกบันทึกข้อความขอไปราชการ'],
+            ['stepNumber'=>2,'stepName'=>'เลขานุการ รับทราบคำขอไปราชการ','assignedUserId'=>'MMV14','description'=>'เลขานุการรับทราบและส่งต่อรองผู้อำนวยการ'],
+            ['stepNumber'=>3,'stepName'=>'รองผู้อำนวยการ ตรวจสอบงบประมาณและเสนอความเห็น','assignedUserId'=>(string)($dutySteps[1]['assignedUserId'] ?? 'MMV04'),'description'=>'ตรวจสอบงบประมาณ ความเหมาะสม แผนงาน และเสนอความเห็นในขั้นตอนเดียว'],
+            ['stepNumber'=>4,'stepName'=>'ผู้อำนวยการ อนุมัติคำสั่ง','assignedUserId'=>(string)($dutySteps[2]['assignedUserId'] ?? 'MMV01'),'description'=>'ผอ. ลงนามคำสั่งไปราชการ'],
+        ];
+        $updateDutyPipeline = $database->prepare('UPDATE approval_pipelines SET pipeline_json = ?, updated_by = NULL WHERE pipeline_id = ?');
+        $updateDutyPipeline->execute([json_encode(array_merge($dutyPipeline, ['steps'=>$dutySteps]), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'pipe-duty']);
+    }
+}
 
 $documentReviewPipeline = [
     'id' => 'pipe-document-review',
@@ -84,6 +129,11 @@ $insertDocumentReviewPipeline->execute([
     json_encode($documentReviewPipeline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
 ]);
 
+$leaveSummaryPipeline = ['id'=>'pipe-leave-summary','systemName'=>'สิทธิ์ดูสรุปวันลา','icon'=>'📅','color'=>'emerald','steps'=>[]];
+for ($slot = 1; $slot <= 5; $slot++) {
+    $leaveSummaryPipeline['steps'][] = ['stepNumber'=>$slot,'stepName'=>'ผู้ดูสรุปวันลาคนที่ ' . $slot,'assignedUserId'=>'','description'=>'ดูและพิมพ์สรุปวันลาของบุคลากรทุกคน (ไม่มีสิทธิ์อนุมัติใบลาเพิ่ม)'];
+}
+$insertDocumentReviewPipeline->execute(['pipe-leave-summary', json_encode($leaveSummaryPipeline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
 $dutyReportPipeline = ['id'=>'pipe-duty-report','systemName'=>'สิทธิ์ผู้ดูแลรายงานการไปราชการ','icon'=>'📊','color'=>'blue','steps'=>[]];
 for ($slot = 1; $slot <= 5; $slot++) {
     $dutyReportPipeline['steps'][] = ['stepNumber'=>$slot,'stepName'=>'ผู้ดูแลรายงานคนที่ ' . $slot,'assignedUserId'=>'','description'=>'ดูและส่งออกรายงานไปราชการ (ไม่มีสิทธิ์อนุมัติเพิ่ม)'];
@@ -228,11 +278,23 @@ if ($method === 'POST') {
     foreach ($requiredRepairRoles as $role) {
         $pipeline = $pipelinesById[$role['pipeline']] ?? null;
         $assignedUserId = '';
+        $assignedUserIds = [];
         foreach (($pipeline['steps'] ?? []) as $step) {
             if ((int) ($step['stepNumber'] ?? 0) === $role['step']) {
                 $assignedUserId = trim((string) ($step['assignedUserId'] ?? ''));
+                $assignedUserIds = is_array($step['assignedUserIds'] ?? null) ? $step['assignedUserIds'] : [];
                 break;
             }
+        }
+        if ($role['roleKey'] === 'building_technician') {
+            $assignedUserIds[] = $assignedUserId;
+            $assignedUserIds = array_values(array_unique(array_filter(array_map(static fn($id): string => trim((string) $id), $assignedUserIds))));
+            if (!$assignedUserIds) api_error('กรุณากำหนดผู้ดำเนินการซ่อมอาคารสถานที่อย่างน้อย 1 คน', 422, 'repair_role_required');
+            foreach ($assignedUserIds as $teamUserId) {
+                $activeUser->execute([$teamUserId]);
+                if (!$activeUser->fetchColumn()) api_error('บัญชีผู้ดำเนินการซ่อมอาคารสถานที่บางรายไม่พร้อมใช้งาน กรุณาเลือกใหม่', 422, 'repair_role_unavailable');
+            }
+            $assignedUserId = $assignedUserIds[0];
         }
         if ($assignedUserId === '') {
             api_error('กรุณากำหนด' . $role['label'], 422, 'repair_role_required');
@@ -241,7 +303,7 @@ if ($method === 'POST') {
         if (!$activeUser->fetchColumn()) {
             api_error('บัญชี' . $role['label'] . 'ไม่พร้อมใช้งาน กรุณาเลือกบัญชีใหม่', 422, 'repair_role_unavailable');
         }
-        $repairRoleSelections[$role['roleKey']] = $assignedUserId;
+        $repairRoleSelections[$role['roleKey']] = ['userId' => $assignedUserId, 'userIds' => $assignedUserIds];
     }
 
     require_csrf();
@@ -252,9 +314,9 @@ if ($method === 'POST') {
         foreach ($data as $pipeline) {
             $statement->execute([(string) $pipeline['id'], json_encode($pipeline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $currentUser['id']]);
         }
-        $saveRepairRole = $database->prepare('UPDATE repair_assignments SET user_id = ?, updated_by = ? WHERE role_key = ?');
-        foreach ($repairRoleSelections as $roleKey => $assignedUserId) {
-            $saveRepairRole->execute([$assignedUserId, $currentUser['id'], $roleKey]);
+        $saveRepairRole = $database->prepare('UPDATE repair_assignments SET user_id = ?, user_ids = ?, updated_by = ? WHERE role_key = ?');
+        foreach ($repairRoleSelections as $roleKey => $selection) {
+            $saveRepairRole->execute([$selection['userId'], json_encode($selection['userIds'], JSON_UNESCAPED_UNICODE), $currentUser['id'], $roleKey]);
         }
         $database->commit();
     } catch (Throwable $exception) {
@@ -271,13 +333,15 @@ $rows = $database->query('SELECT pipeline_json FROM approval_pipelines ORDER BY 
 $pipelines = $rows
     ? array_map(static fn(string $json): array => json_decode($json, true), $rows)
     : (file_exists($filePath) ? json_decode((string) file_get_contents($filePath), true) : []);
-$repairAssignments = $database->query('SELECT pipeline_id, step_number, user_id FROM repair_assignments')->fetchAll();
+$repairAssignments = $database->query('SELECT pipeline_id, step_number, user_id, user_ids FROM repair_assignments')->fetchAll();
 foreach ($pipelines as &$pipeline) {
     foreach ($repairAssignments as $assignment) {
         if ((string) ($pipeline['id'] ?? '') !== (string) $assignment['pipeline_id']) continue;
         foreach ($pipeline['steps'] as &$step) {
             if ((int) ($step['stepNumber'] ?? 0) === (int) $assignment['step_number']) {
                 $step['assignedUserId'] = (string) $assignment['user_id'];
+                $team = json_decode((string) ($assignment['user_ids'] ?? ''), true);
+                if (is_array($team) && $team) $step['assignedUserIds'] = array_values($team);
             }
         }
         unset($step);

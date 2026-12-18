@@ -109,7 +109,7 @@ if ($action === 'update') {
 $title = trim((string) ($input['title'] ?? ''));
 $category = trim((string) ($input['category'] ?? ''));
 $period = current_academic_period($database);
-$semester = $existing ? trim((string) ($input['semester'] ?? '')) : $period['semester'];
+$semester = trim((string) ($input['semester'] ?? $period['semester']));
 $academicYear = $existing ? trim((string) ($input['academicYear'] ?? $existing['academic_year'])) : $period['academicYear'];
 $dateReceived = trim((string) ($input['dateReceived'] ?? ''));
 $organizer = trim((string) ($input['organizer'] ?? ''));

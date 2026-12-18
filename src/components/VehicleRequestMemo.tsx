@@ -8,6 +8,7 @@ type Props = {
   plate?: string;
   driverName: string;
   driverPhone?: string;
+  deputyName?: string;
 };
 
 const months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -20,11 +21,11 @@ function dateParts(value: string) {
   return [String(Number(match[3])), months[Number(match[2]) - 1], String(year < 2400 ? year + 543 : year)];
 }
 
-function Blank({ children, width = '8ch' }: { children?: ReactNode; width?: string }) {
-  return <span className="vehicle-memo-blank" style={{ minWidth: width }}>{children || <span className="vehicle-memo-empty" aria-hidden="true">&nbsp;</span>}</span>;
+function Blank({ children, width = '8ch', centered = false }: { children?: ReactNode; width?: string; centered?: boolean }) {
+  return <span className="vehicle-memo-blank" style={{ minWidth: width, textAlign: centered ? 'center' : undefined }}>{children || <span className="vehicle-memo-empty" aria-hidden="true">&nbsp;</span>}</span>;
 }
 
-export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone }: Props) {
+export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, plate, driverName, driverPhone, deputyName }: Props) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(1);
   useEffect(() => {
@@ -46,7 +47,10 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
     index === 2 ? /^(อบรม|สัมมนา)/.test(purpose) : purpose.startsWith(label));
   const teachers = (booking.teachersList ?? []).filter(name => name.trim());
   const students = (booking.studentsList ?? []).filter(name => name.trim());
-  const passengers = [...teachers.map(name => name.trim()), ...students.map(name => name.trim())];
+  const passengers = [
+    ...teachers.map(entry => entry.trim().replace(/ \([^()]*\)$/, '')),
+    ...students.map(name => name.trim()),
+  ];
   const knownPassengerCounts = passengers.length === booking.passengerCount;
 
   return (
@@ -58,8 +62,9 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
         .vehicle-memo-preview{width:100%;display:flex;justify-content:center}
         .vehicle-request-memo{box-sizing:border-box;flex:none;width:210mm;min-height:297mm;padding:10mm 18mm 8mm;font:16pt/1.28 VehicleSarabun,Tahoma,sans-serif;color:#111;background:#fff;overflow-wrap:anywhere;box-shadow:0 12px 28px #0003}
         .vehicle-request-memo h2{font-size:26pt;font-weight:700}
-        .vehicle-memo-passengers{border-bottom:1px dotted #444;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+        .vehicle-memo-passenger{white-space:nowrap;border-bottom:1px dotted #444}
         .vehicle-request-memo p{margin:0 0 1.25mm}
+        .vehicle-memo-purpose{border-bottom:1px dotted #444;padding-inline:.2em;margin-inline-start:.45em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
         .vehicle-memo-blank{display:inline-block;max-width:100%;border-bottom:1px dotted #444;padding:0 .2em}
         .vehicle-memo-blank:has(> .vehicle-memo-empty){display:inline-block}
         .vehicle-memo-signatures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6mm;margin-top:7mm;text-align:center;break-inside:avoid}
@@ -94,19 +99,28 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
           <span key={label} className="mr-2 inline-block">{purposeIndex === index ? '☑' : '☐'} {label}</span>
         ))}
         <span className="inline-block">{purposeIndex < 0 && purpose ? '☑' : '☐'} อื่น ๆ (โปรดระบุ)</span>
-        {' '}<Blank>{purpose}</Blank>
+        {' '}<span className="vehicle-memo-purpose">{purpose}</span>
       </p>
       <p>ณ (โปรดระบุสถานที่) <Blank>{booking.destination}</Blank></p>
-      <p>จำนวนผู้โดยสาร ครู <Blank>{teachers.length || (knownPassengerCounts ? '0' : undefined)}</Blank> คน
-        {' '}นักเรียน <Blank>{students.length || (knownPassengerCounts ? '0' : undefined)}</Blank> คน
+      <p>จำนวนผู้โดยสาร ครู <Blank centered>{teachers.length || (knownPassengerCounts ? '0' : undefined)}</Blank> คน
+        {' '}นักเรียน <Blank centered>{students.length || (knownPassengerCounts ? '0' : undefined)}</Blank> คน
         {' '}รวม <strong>{booking.passengerCount}</strong> คน
-        {passengers.length > 0 && <> ดังนี้ <span className="vehicle-memo-passengers">{passengers.join(', ')}</span></>}
+        {passengers.length > 0 && (
+          <>{' '}ดังนี้{' '}<span className="vehicle-memo-passenger">{passengers[0]}{passengers.length > 1 ? ',' : ''}</span></>
+        )}
+        {passengers.length > 1 && (
+          <>
+            <br />
+            {passengers.slice(1).map((name, index) => (
+              <span key={index}>{index > 0 && ' '}<span className="vehicle-memo-passenger">{name}{index < passengers.length - 2 ? ',' : ''}</span></span>
+            ))}
+          </>
+        )}
       </p>
       <p>ในวันที่ <Blank>{startDay}</Blank> เดือน <Blank>{startMonth}</Blank> พ.ศ. <Blank>{startYear}</Blank>
         {' '}เวลาออกเดินทาง <Blank>{booking.startTime}</Blank> น.</p>
       <p>ถึงวันที่ <Blank>{endDay}</Blank> เดือน <Blank>{endMonth}</Blank> พ.ศ. <Blank>{endYear}</Blank>
         {' '}เวลาเดินทางกลับ <Blank>{booking.endTime}</Blank> น.</p>
-      <p>โดยใช้น้ำมันเชื้อเพลิงจาก ☐ ส่วนกลาง　☐ ส่วนตัว　☐ อื่น ๆ (โปรดระบุ) <Blank /></p>
 
       <section aria-label="ข้อมูลรถและพนักงานขับรถ" className="break-inside-avoid">
         <p><strong>รถที่จัดสรร</strong> <Blank>{vehicleName}</Blank> ทะเบียนรถ <Blank>{plate}</Blank></p>
@@ -125,6 +139,7 @@ export function VehicleRequestMemo({ booking, requesterPosition, vehicleName, pl
         </div>
         <div>
           <p>ลงชื่อ <Blank width="18ch" /></p>
+          {deputyName && <p>( {deputyName} )</p>}
         </div>
       </div>
 </article>

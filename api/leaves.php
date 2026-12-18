@@ -265,7 +265,41 @@ if ($method === 'GET') {
         $rows = $statement->fetchAll();
     }
     $rows = enrich_leave_history($database, $rows);
-    api_respond(['status' => 'success', 'data' => array_map('leave_payload', $rows)]);
+    // Stage the response on disk once it exceeds 2 MiB, so large attachments
+    // do not require a second, full copy of the list in PHP memory.
+    $response = fopen('php://temp/maxmemory:2097152', 'w+b');
+    if ($response === false) {
+        api_error('ไม่สามารถเตรียมข้อมูลใบลาได้', 500, 'leave_response_failed');
+    }
+
+    try {
+        $write = static function (string $chunk) use ($response): void {
+            if (fwrite($response, $chunk) !== strlen($chunk)) {
+                throw new RuntimeException('Could not write leave list response');
+            }
+        };
+        $write('{"status":"success","data":[');
+        $separator = '';
+        foreach ($rows as $index => $row) {
+            $encoded = json_encode(leave_payload($row), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $write($separator);
+            $write($encoded);
+            $separator = ',';
+            unset($rows[$index], $row, $encoded);
+        }
+        $write(']}');
+        if (!rewind($response)) {
+            throw new RuntimeException('Could not rewind leave list response');
+        }
+    } catch (RuntimeException | JsonException $exception) {
+        fclose($response);
+        error_log('Leave list response failed: ' . $exception->getMessage());
+        api_error('ไม่สามารถเตรียมข้อมูลใบลาได้', 500, 'leave_response_failed');
+    }
+
+    fpassthru($response);
+    fclose($response);
+    exit;
 }
 
 require_method('POST');

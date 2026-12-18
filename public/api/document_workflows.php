@@ -32,6 +32,7 @@ function workflow_install(PDO $db): void
         academic_year varchar(10) NOT NULL DEFAULT '',
         semester varchar(2) NOT NULL DEFAULT '',
         batch_id varchar(64) DEFAULT NULL,
+        batch_order int NOT NULL DEFAULT 0,
         batch_notified tinyint(1) NOT NULL DEFAULT 0,
         created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY workflow_creator(created_by),
@@ -56,6 +57,7 @@ function workflow_install(PDO $db): void
         'academic_year' => "ADD COLUMN academic_year varchar(10) NOT NULL DEFAULT ''",
         'semester' => "ADD COLUMN semester varchar(2) NOT NULL DEFAULT ''",
         'batch_id' => "ADD COLUMN batch_id varchar(64) DEFAULT NULL",
+        'batch_order' => "ADD COLUMN batch_order int NOT NULL DEFAULT 0",
         'batch_notified' => "ADD COLUMN batch_notified tinyint(1) NOT NULL DEFAULT 0",
         'created_at' => "ADD COLUMN created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
     ];
@@ -81,6 +83,7 @@ function workflow_row(array $row): array
     return [
         'id' => (string) ($row['id'] ?? ''),
         'batchId' => (string) ($row['batch_id'] ?? ''),
+        'batchOrder' => (int) ($row['batch_order'] ?? 0),
         'fileVersion' => (int) ($row['file_version'] ?? 1),
         'deletedAt' => $row['deleted_at'] ?? null,
         'lifecycleVersion' => (int) ($row['lifecycle_version'] ?? 0),
@@ -100,6 +103,15 @@ function workflow_row(array $row): array
         'signers' => is_array($signers) ? $signers : [],
         'createdAt' => (string) ($row['created_at'] ?? ''),
     ];
+}
+function workflow_summary(array $item): array
+{
+    $item['summaryOnly'] = true;
+    $item['signers'] = array_map(static function (array $signer): array {
+        unset($signer['signatureData'], $signer['commentImage'], $signer['returnInkPages']);
+        return $signer;
+    }, $item['signers'] ?? []);
+    return $item;
 }
 function workflow_document_reviewer_ids(PDO $db): array
 {
@@ -253,10 +265,43 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         header('Content-Disposition: inline; filename="document.pdf"; filename*=UTF-8\'\'' . rawurlencode($row['fileName']));
         header('Cache-Control: private, no-store');
         header('X-Content-Type-Options: nosniff');
-        header('Content-Length: ' . filesize($path));
-        readfile($path);
+        $size = filesize($path);
+        header('Accept-Ranges: bytes');
+        $start = 0;
+        $end = $size - 1;
+        if (isset($_SERVER['HTTP_RANGE']) && preg_match('/^bytes=(\d*)-(\d*)$/D', trim((string) $_SERVER['HTTP_RANGE']), $range)) {
+            if ($range[1] === '' && $range[2] !== '') {
+                $length = min((int) $range[2], $size);
+                $start = $size - $length;
+            } else {
+                $start = $range[1] === '' ? 0 : (int) $range[1];
+                $end = $range[2] === '' ? $end : min((int) $range[2], $end);
+            }
+            if ($start < 0 || $start > $end || $start >= $size) {
+                http_response_code(416);
+                header('Content-Range: bytes */' . $size);
+                exit;
+            }
+            http_response_code(206);
+            header("Content-Range: bytes {$start}-{$end}/{$size}");
+        }
+        $length = $end - $start + 1;
+        header('Content-Length: ' . $length);
+        $stream = fopen($path, 'rb');
+        if ($stream === false) api_error('เปิดไฟล์เอกสารไม่สำเร็จ', 500, 'file_open_failed');
+        fseek($stream, $start);
+        $remaining = $length;
+        while ($remaining > 0 && !feof($stream)) {
+            $chunk = fread($stream, min(1024 * 1024, $remaining));
+            if ($chunk === false) break;
+            echo $chunk;
+            $remaining -= strlen($chunk);
+            if (connection_aborted()) break;
+        }
+        fclose($stream);
         exit;
     }
+    if (isset($_GET['id'])) api_respond(['status' => 'success', 'data' => workflow_get($db, (string) $_GET['id'])]);
     // Each work area requests only its own records. Signing still shares the
     // same engine and permission checks for individual documents.
     $isEoffice = ($_GET['source'] ?? '') === 'eoffice';
@@ -267,7 +312,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $visibleRows = array_filter(array_map('workflow_row', $rows), static function (array $item) use ($personalOnly, $user): bool {
         return (!$personalOnly || workflow_is_participant($item, (string) $user['id'])) && workflow_allowed($item);
     });
-    api_respond(['status' => 'success', 'data' => array_values($visibleRows)]);
+    api_respond(['status' => 'success', 'data' => array_values(array_map('workflow_summary', $visibleRows))]);
 }
 require_method('POST');
 require_csrf();
@@ -353,6 +398,8 @@ if ($action === 'create') {
     $description = trim((string) ($input['description'] ?? ''));
     $batchId = trim((string) ($input['batchId'] ?? ''));
     if ($batchId !== '' && !preg_match('/^[A-Za-z0-9_-]{8,64}$/D', $batchId)) api_error('รหัสชุดเอกสารไม่ถูกต้อง', 422, 'invalid_batch_id');
+    $batchOrder = filter_var($input['batchOrder'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100]]);
+    if ($batchOrder === false || ($batchId === '' && $batchOrder !== 0)) api_error('ลำดับไฟล์ในชุดไม่ถูกต้อง', 422, 'invalid_batch_order');
     // The active academic period is managed centrally by administrators.
     // Do not trust values sent by the browser, so every new workflow is
     // stored against the current system period.
@@ -370,7 +417,8 @@ if ($action === 'create') {
     if (mb_strlen($title) > 255 || mb_strlen($description) > 4000) api_error('กรุณากรอกชื่อเรื่องไม่เกิน 255 ตัวอักษร และรายละเอียดไม่เกิน 4000 ตัวอักษร', 422, 'invalid_metadata');
     if ($title === '') api_error('กรุณากรอกชื่อเรื่องเอกสาร', 422, 'missing_title');
     if (!in_array($topic, $allowedTopics, true)) api_error('ชนิดเอกสารที่เลือกยังไม่พร้อมใช้งาน กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง', 422, 'invalid_topic');
-    if (count($ids) < 1) api_error('กรุณาเลือกผู้ลงนามอย่างน้อย 1 คน', 422, 'missing_signers');
+    if ($topic === 'plc_setup') $ids = [];
+    if ($topic !== 'plc_setup' && count($ids) < 1) api_error('กรุณาเลือกผู้ลงนามอย่างน้อย 1 คน', 422, 'missing_signers');
     $file = $_FILES['document'] ?? null;
     if (is_array($file) && in_array((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) api_error('ไฟล์เกินขนาดที่เซิร์ฟเวอร์อนุญาต กรุณาลดขนาด PDF หรือแจ้งผู้ดูแลตรวจสอบค่าอัปโหลด', 413, 'upload_limit_exceeded');
     if (is_array($file) && (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_PARTIAL) api_error('อัปโหลดไฟล์ไม่ครบ กรุณาส่งไฟล์นี้ใหม่', 422, 'upload_incomplete');
@@ -382,10 +430,13 @@ if ($action === 'create') {
     $directory = dirname(__DIR__, 2) . '/private-workflows/' . $safeUser;
     if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) api_error('สร้างพื้นที่เก็บไฟล์ไม่สำเร็จ', 500, 'upload_failed');
     $storedName = bin2hex(random_bytes(12)) . '.' . $extension;
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $query = $db->prepare("SELECT id, name FROM users WHERE status = 'active' AND id IN ({$placeholders})");
-    $query->execute($ids);
-    $people = $query->fetchAll();
+    $people = [];
+    if ($ids) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $query = $db->prepare("SELECT id, name FROM users WHERE status = 'active' AND id IN ({$placeholders})");
+        $query->execute($ids);
+        $people = $query->fetchAll();
+    }
     $byId = [];
     foreach ($people as $person) $byId[(string) $person['id']] = $person;
     if (count($byId) !== count($ids)) api_error('พบผู้ลงนามบางรายไม่พร้อมใช้งาน', 422, 'invalid_signers');
@@ -394,8 +445,8 @@ if ($action === 'create') {
     $id = $requestId ?? 'DOC-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(3)));
     if (!move_uploaded_file((string) $file['tmp_name'], $directory . '/' . $storedName)) api_error('บันทึกไฟล์ไม่สำเร็จ', 500, 'upload_failed');
     try {
-        $query = $db->prepare('INSERT INTO document_workflows (id,title,topic,description,file_url,file_name,created_by,created_by_name,status,current_step,signers_json,stored_name,academic_year,semester,fiscal_year,batch_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        $query->execute([$id, $title, $topic, $description, '/api/document_workflows.php?download=' . $id, (string) $file['name'], $user['id'], $user['name'], 'pending', 1, json_encode($signers, JSON_UNESCAPED_UNICODE), $storedName, $academicYear, $semester, workflow_fiscal_year($topic, $academicYear, $semester), $batchId !== '' ? $batchId : null]);
+        $query = $db->prepare('INSERT INTO document_workflows (id,title,topic,description,file_url,file_name,created_by,created_by_name,status,current_step,signers_json,stored_name,academic_year,semester,fiscal_year,batch_id,batch_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $query->execute([$id, $title, $topic, $description, '/api/document_workflows.php?download=' . $id, (string) $file['name'], $user['id'], $user['name'], $topic === 'plc_setup' ? 'completed' : 'pending', 1, json_encode($signers, JSON_UNESCAPED_UNICODE), $storedName, $academicYear, $semester, workflow_fiscal_year($topic, $academicYear, $semester), $batchId !== '' ? $batchId : null, $batchOrder]);
     } catch (Throwable $e) {
         unlink($directory . '/' . $storedName);
         // A concurrent retry can lose the primary-key race. Return the original
@@ -458,7 +509,7 @@ if (in_array($action, ['resubmit', 'correct_submission', 'update_metadata'], tru
     }
     api_respond(['status' => 'success', 'data' => $updated]);
 }
-if (!in_array($action, ['sign', 'revise_signature', 'reject'], true)) api_error('ไม่รู้จักคำสั่งที่ร้องขอ', 400, 'invalid_action');
+if (!in_array($action, ['sign', 'reject', 'revise_signature'], true)) api_error('ไม่รู้จักคำสั่งที่ร้องขอ', 400, 'invalid_action');
 $db->beginTransaction();
 $item = workflow_get($db, $id, true);
 try { workflow_assert_file_version($item, (int) ($input['fileVersion'] ?? 1)); }
@@ -467,19 +518,23 @@ if (!in_array($item['status'], ['pending', 'in_review'], true)) api_error('เ�
 $signers = $item['signers'];
 $index = -1;
 if ($action === 'revise_signature') {
+    if ($item['status'] !== 'in_review') api_error('เอกสารนี้ไม่อยู่ระหว่างการลงนาม', 409, 'signature_revision_locked');
+    $bestStep = -1;
     foreach ($signers as $i => $signer) {
-        if ((string) ($signer['userId'] ?? '') !== (string) $user['id'] || ($signer['status'] ?? '') !== 'signed') continue;
-        $signerStep = (int) ($signer['step'] ?? 0);
-        $laterSigned = array_filter($signers, static fn($candidate) => (int) ($candidate['step'] ?? 0) > $signerStep && ($candidate['status'] ?? '') === 'signed');
-        if (!$laterSigned && $item['status'] === 'in_review' && $item['currentStep'] >= $signerStep) $index = $i;
+        $step = (int) ($signer['step'] ?? 0);
+        if ((string) ($signer['userId'] ?? '') !== (string) $user['id'] || ($signer['status'] ?? '') !== 'signed' || $step > (int) $item['currentStep']) continue;
+        $laterSigned = false;
+        foreach ($signers as $candidate) {
+            if ((int) ($candidate['step'] ?? 0) > $step && ($candidate['status'] ?? '') === 'signed') { $laterSigned = true; break; }
+        }
+        if (!$laterSigned && $step > $bestStep) { $index = $i; $bestStep = $step; }
     }
-    if ($index < 0) api_error('แก้ไขลายเซ็นไม่ได้ เนื่องจากผู้ลงนามลำดับถัดไปดำเนินการแล้ว', 409, 'signature_revision_locked');
 } else {
     foreach ($signers as $i => $signer) {
         if ((string) ($signer['userId'] ?? '') === (string) $user['id'] && (int) ($signer['step'] ?? 0) === $item['currentStep'] && ($signer['status'] ?? '') === 'pending') { $index = $i; break; }
     }
-    if ($index < 0) api_error('ยังไม่ถึงลำดับการลงนามของคุณ', 403, 'not_current_signer');
 }
+if ($index < 0) api_error($action === 'revise_signature' ? 'ไม่สามารถแก้ไขลายเซ็นได้ เนื่องจากผู้ลงนามลำดับถัดไปดำเนินการแล้ว' : 'ยังไม่ถึงลำดับการลงนามของคุณ', 403, $action === 'revise_signature' ? 'signature_revision_locked' : 'not_current_signer');
 if (str_starts_with($id,'EO-')) {
     $sameStep=array_values(array_filter($signers,static fn($signer)=>(int)($signer['step']??0)===$item['currentStep']));
     if (count($sameStep)>1) {
@@ -516,10 +571,16 @@ if (in_array($action, ['sign', 'revise_signature'], true)) {
             if (in_array($annotationKey, ['commentPlacement', 'textPlacement'], true) && isset($ap['fontSize']) && is_numeric($ap['fontSize'])) $storedPlacement['fontSize'] = max(8, min(32, (float) $ap['fontSize']));
             if ($annotationKey === 'textPlacement' && in_array($ap['textAlign'] ?? '', ['left', 'center', 'right'], true)) $storedPlacement['textAlign'] = $ap['textAlign'];
             $signers[$index][$annotationKey] = $storedPlacement;
+        } elseif ($action === 'revise_signature') {
+            unset($signers[$index][$annotationKey]);
         }
     }
-    $signers[$index]['status'] = 'signed';
-    $signers[$index]['signedAt'] = date('c');
+    if ($action === 'sign') {
+        $signers[$index]['status'] = 'signed';
+        $signers[$index]['signedAt'] = date('c');
+    } else {
+        $signers[$index]['revisedAt'] = date('c');
+    }
     $signers[$index]['signatureData'] = $signature;
     $signers[$index]['comment'] = trim((string) ($input['comment'] ?? ''));
     $commentImage = workflow_validate_comment_image((string) ($input['commentImage'] ?? ''));
@@ -543,14 +604,21 @@ if (in_array($action, ['sign', 'revise_signature'], true)) {
         $storedTextAnnotations[] = $storedAnnotation;
     }
     if ($storedTextAnnotations) $signers[$index]['textAnnotations'] = $storedTextAnnotations;
+    elseif ($action === 'revise_signature') unset($signers[$index]['textAnnotations']);
     $checkmarks = $input['checkmarks'] ?? [];
     if (!is_array($checkmarks)) $checkmarks = [];
     $signers[$index]['checkmarks'] = [
         'noted' => filter_var($checkmarks['noted'] ?? false, FILTER_VALIDATE_BOOLEAN),
         'approved' => filter_var($checkmarks['approved'] ?? false, FILTER_VALIDATE_BOOLEAN),
     ];
+    if ($action === 'revise_signature') {
+        $query = $db->prepare('UPDATE document_workflows SET signers_json = ? WHERE id = ?');
+        $query->execute([json_encode($signers, JSON_UNESCAPED_UNICODE), $id]);
+        $db->commit();
+        api_respond(['status' => 'success', 'data' => workflow_get($db, $id)]);
+    }
     $forwardResult=['targets'=>[]];
-    if ($action === 'sign' && str_starts_with($id,'EO-') && isset($input['eofficeForward'])) {
+    if (str_starts_with($id,'EO-') && isset($input['eofficeForward'])) {
         try {
             if (!is_array($input['eofficeForward'])) throw new RuntimeException('ข้อมูลส่งต่อไม่ถูกต้อง');
             require_once __DIR__ . '/eoffice-sign-forward.php';
@@ -564,19 +632,19 @@ if (in_array($action, ['sign', 'revise_signature'], true)) {
         }
     }
     $pendingSteps=array_map(static fn($signer)=>(int)$signer['step'],array_filter($signers,static fn($signer)=>($signer['status']??'')==='pending'));
-    $next=$action === 'revise_signature' ? $item['currentStep'] : ($pendingSteps ? min($pendingSteps) : $item['currentStep']+1);
-    $status=$action === 'revise_signature' ? $item['status'] : ($pendingSteps ? 'in_review' : 'completed');
+    $next=$pendingSteps ? min($pendingSteps) : $item['currentStep']+1;
+    $status=$pendingSteps ? 'in_review' : 'completed';
     $query = $db->prepare('UPDATE document_workflows SET signers_json = ?, current_step = ?, status = ? WHERE id = ?');
     $query->execute([json_encode($signers, JSON_UNESCAPED_UNICODE), $next, $status, $id]);
     if (str_starts_with($id, 'EO-')) {
         $q = $db->prepare('INSERT INTO eoffice_history (book_id,actor_name,action,note) SELECT id,?,?,? FROM eoffice_incoming WHERE workflow_id=?');
-        $q->execute([$user['name'],$action === 'revise_signature' ? 'แก้ไขการลงนามเกษียน' : 'ลงนามเกษียน',trim((string)($input['comment'] ?? '')),$id]);
+        $q->execute([$user['name'],'ลงนามเกษียน',trim((string)($input['comment'] ?? '')),$id]);
     }
     $notifyIds = [];
-    if ($action !== 'revise_signature' && $status !== 'completed' && $next !== $item['currentStep']) foreach ($signers as $signer) if ((int)$signer['step']===$next && ($signer['status']??'')==='pending') $notifyIds[]=(string)$signer['userId'];
-    if ($action !== 'revise_signature' && $status === 'completed') $notifyIds[] = $item['createdBy'];
+    if ($status !== 'completed' && $next !== $item['currentStep']) foreach ($signers as $signer) if ((int)$signer['step']===$next && ($signer['status']??'')==='pending') $notifyIds[]=(string)$signer['userId'];
+    if ($status === 'completed') $notifyIds[] = $item['createdBy'];
     $deliveryJobs = [];
-    if ($action !== 'revise_signature' && !$forwardResult['targets'] && ($status === 'completed' || $next !== $item['currentStep'])) {
+    if (!$forwardResult['targets'] && ($status === 'completed' || $next !== $item['currentStep'])) {
         $notice = $status === 'completed' && !str_starts_with($id, 'EO-') ? workflow_completion_notice($item, $signers) : ['message' => $item['title'], 'fields' => []];
         $deliveryJobs = workflow_notify($db, $notifyIds, $status === 'completed' ? 'ลงนามเอกสารครบแล้ว' : 'มีเอกสารรอลงนามลำดับถัดไป', $notice['message'], $id, $notice['fields']);
     }

@@ -14,13 +14,16 @@ try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN semester va
 $database->exec("UPDATE official_duty_requests SET academic_year = CASE WHEN MONTH(created_at) < 5 THEN YEAR(created_at) + 542 ELSE YEAR(created_at) + 543 END, semester = CASE WHEN MONTH(created_at) BETWEEN 5 AND 10 THEN '1' ELSE '2' END WHERE academic_year IS NULL OR semester IS NULL");
 
 try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN exchange_lessons longtext NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN secretary_ack longtext NULL"); } catch (PDOException $error) { if ((int) ($error->errorInfo[1] ?? 0) !== 1060) throw $error; }
-try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN secretary_completed_at datetime DEFAULT NULL"); } catch (PDOException $error) { if ((int) ($error->errorInfo[1] ?? 0) !== 1060) throw $error; }
-try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN secretary_completed_by varchar(100) DEFAULT NULL"); } catch (PDOException $error) { if ((int) ($error->errorInfo[1] ?? 0) !== 1060) throw $error; }
+try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN secretary_ack json DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
+try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN secretary_completed_at datetime DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
+try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN secretary_completed_by varchar(100) DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
+try { $database->exec("ALTER TABLE official_duty_requests ADD COLUMN departure_time varchar(5) DEFAULT NULL, ADD COLUMN return_time varchar(5) DEFAULT NULL, ADD COLUMN license_plate_province varchar(120) DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
+try { $database->exec("ALTER TABLE official_duty_requests MODIFY total_days decimal(4,1) NOT NULL DEFAULT 1"); } catch (Throwable $ignored) { /* column already exists */ }
+try { $database->exec("ALTER TABLE substitute_teachings ADD COLUMN time_schedule_version tinyint unsigned NOT NULL DEFAULT 0"); } catch (Throwable $ignored) { /* column already exists */ }
 pending_request_install($database,'official_duty');
-ensure_official_duty_pipeline($database);
 
 $dutyApprovers = [
+    // Legacy admin_review requests are migrated to the consolidated deputy step.
     'secretary_ack' => workflow_assignee('pipe-duty', 2, 'MMV14'),
     'admin_review' => workflow_assignee('pipe-duty', 3, 'MMV04'),
     'deputy_approval' => workflow_assignee('pipe-duty', 3, 'MMV04'),
@@ -48,7 +51,8 @@ function duty_payload(array $row, bool $summary = false): array
         'department' => (string) $row['department'], 'title' => (string) $row['title'],
         'location' => (string) $row['location'], 'organizer' => (string) ($row['organizer'] ?? ''),
         'startDate' => (string) $row['start_date'], 'endDate' => (string) $row['end_date'],
-        'totalDays' => (int) $row['total_days'], 'participants' => duty_json($row['participants'] ?? null) ?? [],
+        'departureTime' => (string) ($row['departure_time'] ?? ''), 'returnTime' => (string) ($row['return_time'] ?? ''),
+        'totalDays' => (float) $row['total_days'], 'participants' => duty_json($row['participants'] ?? null) ?? [],
         'vehicleType' => (string) $row['vehicle_type'], 'budgetType' => (string) $row['budget_type'],
         'budgetAmount' => (float) $row['budget_amount'], 'status' => (string) $row['status'],
         'currentStage' => (string) $row['current_stage'],
@@ -60,7 +64,7 @@ function duty_payload(array $row, bool $summary = false): array
         'academicYear' => (string) ($row['academic_year'] ?? ''), 'semester' => (string) ($row['semester'] ?? ''),
     ];
     foreach ([
-        'vehicle_id' => 'vehicleId', 'vehicle_name' => 'vehicleName', 'license_plate' => 'licensePlate',
+        'vehicle_id' => 'vehicleId', 'vehicle_name' => 'vehicleName', 'license_plate' => 'licensePlate', 'license_plate_province' => 'licensePlateProvince',
         'driver_name' => 'driverName', 'supervisor_name' => 'supervisorName',
         'personal_license_plate' => 'personalLicensePlate', 'budget_custom_text' => 'budgetCustomText',
         'signature_url' => 'signatureUrl',
@@ -146,6 +150,20 @@ function notify_duty_users(PDO $database, array $userIds, string $title, array $
     line_notify_linked_users($database, $userIds, $title, $fields);
 }
 
+function duty_participant_user_ids(PDO $database, array $rows): array
+{
+    $names = [];
+    foreach ($rows as $row) {
+        $participants = duty_json($row['participants'] ?? null) ?? [];
+        foreach ($participants as $name) if (is_string($name) && trim($name) !== '') $names[] = trim($name);
+    }
+    if (!$names) return [];
+    $placeholders = implode(',', array_fill(0, count($names), '?'));
+    $statement = $database->prepare("SELECT id FROM users WHERE status = 'active' AND name IN ($placeholders)");
+    $statement->execute(array_values(array_unique($names)));
+    return array_values(array_unique(array_map(static fn(array $row): string => (string) $row['id'], $statement->fetchAll())));
+}
+
 if ($method === 'GET') {
     if (($_GET['report'] ?? '') === '1') {
         $query = $database->prepare('SELECT pipeline_json FROM approval_pipelines WHERE pipeline_id = ? LIMIT 1');
@@ -161,8 +179,7 @@ if ($method === 'GET') {
     $canView = static function (array $row) use ($canViewAll, $currentUser): bool {
         if ($canViewAll || (string) $row['user_id'] === (string) $currentUser['id']) return true;
         $participants = duty_json($row['participants'] ?? null) ?? [];
-        $name = trim((string) ($currentUser['name'] ?? ''));
-        return $name !== '' && in_array($name, array_map(static fn($participant): string => trim((string) $participant), $participants), true);
+        return in_array((string) ($currentUser['name'] ?? ''), array_map('strval', $participants), true);
     };
     if (isset($_GET['dutyId'])) {
         $row = find_duty($database, (string) $_GET['dutyId']);
@@ -210,6 +227,18 @@ if ($action === 'create') {
             api_error('กรุณากรอกข้อมูลและลงลายมือชื่อให้ครบถ้วน', 422, 'validation_error');
         }
     }
+    $duplicate = $database->prepare(
+        "SELECT id FROM official_duty_requests
+         WHERE user_id = ? AND title = ? AND location = ?
+           AND status IN ('pending','approved') AND start_date <= ? AND end_date >= ?
+         ORDER BY created_at DESC LIMIT 1"
+    );
+    $duplicate->execute([
+        $currentUser['id'], trim((string) $input['title']), trim((string) $input['location']),
+        $input['endDate'], $input['startDate'],
+    ]);
+    $duplicateId = $duplicate->fetchColumn();
+    if ($duplicateId) api_error("มีคำขอไปราชการเรื่องและช่วงวันที่นี้แล้ว เลขที่ {$duplicateId} กรุณาเปิดตรวจสอบรายการเดิม", 409, 'duplicate_request');
     $budgetType = (string) $input['budgetType'];
     $budgetText = $budgetType === 'none' ? null : (trim((string) ($input['budgetCustomText'] ?? '')) ?: null);
     if ($budgetType !== 'none' && $budgetText === null) {
@@ -218,8 +247,8 @@ if ($action === 'create') {
 
     $attachments = $input['attachments'] ?? [];
     $lessons = $input['exchangeLessons'] ?? [];
-    if (!is_array($attachments) || !array_is_list($attachments) || count($attachments) > 20 || !is_array($lessons) || count($lessons) > 40) {
-        api_error('ข้อมูลเอกสารแนบหรือคาบแลกไม่ถูกต้อง', 422, 'invalid_attachments');
+    if (!is_array($attachments) || !is_array($lessons) || count($lessons) > 40 || (!$attachments && $lessons)) {
+        api_error('ข้อมูลใบแลกคาบไม่ถูกต้อง', 422, 'invalid_exchange_lessons');
     }
     $seen = [];
     foreach ($lessons as $lesson) {
@@ -242,11 +271,12 @@ if ($action === 'create') {
         if ($q->fetchColumn()) api_error('มีรายการสอนแทนตรงกับวันที่และคาบที่เลือก กรุณาตรวจสอบ', 409, 'duplicate_lesson');
     }
 
-    // A new request enters the secretary acknowledgement stage first.
-    $secretaryRecipientId = duty_active_assignee(
+    // Resolve and validate the configured deputy before inserting the request,
+    // so a successful submission always has a real web-notification recipient.
+    $deputyRecipientId = duty_active_assignee(
         $database,
-        $dutyApprovers['secretary_ack'],
-        'เลขานุการรับทราบ'
+        $dutyApprovers['deputy_approval'],
+        'รองผู้อำนวยการตรวจสอบและเสนอความเห็น'
     );
 
     $id = 'OD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
@@ -254,18 +284,19 @@ if ($action === 'create') {
     $statement = $database->prepare(
         'INSERT INTO official_duty_requests
          (id, user_id, user_name, user_position, department, title, location, organizer,
-          start_date, end_date, total_days, participants, vehicle_type, vehicle_id, vehicle_name,
-          license_plate, driver_name, supervisor_name, personal_license_plate, budget_type,
+          start_date, end_date, departure_time, return_time, total_days, participants, vehicle_type, vehicle_id, vehicle_name,
+          license_plate, license_plate_province, driver_name, supervisor_name, personal_license_plate, budget_type,
           budget_amount, budget_custom_text, signature_url, attachments, exchange_lessons, current_stage, academic_year, semester)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $statement->execute([
         $id, $currentUser['id'], $currentUser['name'], $currentUser['position'] ?? '',
         $currentUser['department'] ?? '', trim((string) $input['title']), trim((string) $input['location']),
         trim((string) ($input['organizer'] ?? '')), $input['startDate'], $input['endDate'],
-        max(1, (int) ($input['totalDays'] ?? 1)),
+        trim((string) ($input['departureTime'] ?? '')) ?: null, trim((string) ($input['returnTime'] ?? '')) ?: null,
+        max(0.5, (float) ($input['totalDays'] ?? 1)),
         json_encode($input['participants'] ?? [], JSON_UNESCAPED_UNICODE), $input['vehicleType'],
-        $input['vehicleId'] ?? null, $input['vehicleName'] ?? null, $input['licensePlate'] ?? null,
+        $input['vehicleId'] ?? null, $input['vehicleName'] ?? null, $input['licensePlate'] ?? null, $input['licensePlateProvince'] ?? null,
         $input['driverName'] ?? null, $input['supervisorName'] ?? null, $input['personalLicensePlate'] ?? null,
         $budgetType, $budgetType === 'none' ? 0 : max(0, (float) ($input['budgetAmount'] ?? 0)),
         $budgetText, $input['signatureUrl'], json_encode($attachments, JSON_UNESCAPED_UNICODE), json_encode($lessons, JSON_UNESCAPED_UNICODE), 'secretary_ack',
@@ -276,7 +307,12 @@ if ($action === 'create') {
         'เลขที่' => $id, 'ผู้ยื่น' => $currentUser['name'], 'เรื่อง' => $input['title'],
         'สถานที่' => $input['location'], 'วันที่' => $input['startDate'] . ' ถึง ' . $input['endDate'],
     ];
-    notify_duty_users($database, [$secretaryRecipientId], 'มีคำขอไปราชการใหม่รอเลขานุการรับทราบ', $fields, $id);
+    $recipients = [duty_active_assignee($database, $dutyApprovers['secretary_ack'], 'เลขานุการรับทราบ')];
+    notify_duty_users($database, $recipients, 'มีคำขอไปราชการใหม่รอตรวจสอบและเสนอความเห็น', $fields, $id);
+    $participantIds = duty_participant_user_ids($database, [find_duty($database, $id)]);
+    foreach (array_diff($participantIds, [(string) $currentUser['id']]) as $participantId) {
+        duty_web_notification($database, $participantId, 'คุณถูกเพิ่มเป็นผู้ร่วมเดินทางในคำขอไปราชการ', $fields, $id);
+    }
     api_respond(['status' => 'success', 'data' => duty_payload(find_duty($database, $id))], 201);
 }
 
@@ -306,7 +342,9 @@ if (in_array($action, ['acknowledge_secretary', 'review', 'approve_deputy', 'app
         api_error('รายการนี้ไม่ใช่ขั้นตอนลงนามของคุณ', 403, 'forbidden');
     }
     $signatureUrl = trim((string) ($input['signatureUrl'] ?? ''));
-    if ($action === 'reject' && trim((string) ($input['comment'] ?? '')) === '') api_error('กรุณาระบุเหตุผลที่ตีกลับเอกสาร', 422, 'reject_reason_required');
+    if ($expectedStage === 'secretary_ack' && $action === 'reject' && trim((string) ($input['comment'] ?? '')) === '') {
+        api_error('กรุณาระบุเหตุผลที่ตีกลับเอกสาร', 422, 'reject_reason_required');
+    }
     if ($expectedStage !== 'secretary_ack' && $signatureUrl === '') api_error('กรุณาลงลายมือชื่อก่อนบันทึกผล', 422, 'signature_required');
     $approval = [
         'approvedBy' => $currentUser['name'], 'approverRole' => $currentUser['position'] ?? '',
@@ -325,8 +363,8 @@ if (in_array($action, ['acknowledge_secretary', 'review', 'approve_deputy', 'app
             'เหตุผล' => $approval['comment'] ?: 'ไม่อนุมัติ/ส่งคืนแก้ไข',
         ], $id);
     } else {
-        $nextStage = $action === 'acknowledge_secretary' || $action === 'review' ? 'deputy_approval'
-            : ($action === 'approve_deputy' ? 'director_approval' : 'completed');
+        $nextStage = $action === 'acknowledge_secretary' ? 'deputy_approval' : ($action === 'review' ? 'deputy_approval'
+            : ($action === 'approve_deputy' ? 'director_approval' : 'completed'));
         $status = $action === 'approve_director' ? 'approved' : 'pending';
         $forwarded = 0;
         $scheduled = 0;
@@ -335,7 +373,7 @@ if (in_array($action, ['acknowledge_secretary', 'review', 'approve_deputy', 'app
         );
         $exchangeNotifications = [];
         if ($action === 'approve_director') {
-            $times = [1=>'08:30 - 09:20',2=>'09:20 - 10:10',3=>'10:20 - 11:10',4=>'11:10 - 12:00',5=>'13:00 - 13:50',6=>'13:50 - 14:40',7=>'14:40 - 15:30',8=>'15:30 - 16:20'];
+            $times = [1=>'08:30 - 09:20',2=>'09:20 - 10:10',3=>'10:20 - 11:10',4=>'11:10 - 12:00',5=>'12:00 - 12:50',6=>'13:00 - 13:50',7=>'13:50 - 14:40',8=>'14:40 - 15:30'];
             foreach (duty_json($duty['exchange_lessons'] ?? null) ?? [] as $lesson) {
                 $q = $database->prepare("SELECT id, name FROM users WHERE id = ? AND status = 'active'");
                 $q->execute([$lesson['substituteTeacherId']]); $teacher = $q->fetch();
@@ -344,7 +382,7 @@ if (in_array($action, ['acknowledge_secretary', 'review', 'approve_deputy', 'app
                 $conflict->execute([$lesson['date'],$lesson['period'],$duty['user_id'],$teacher['id'],$duty['user_id'],$teacher['id']]);
                 if ($conflict->fetchColumn()) { $database->rollBack(); api_error('มีคาบสอนแทนซ้ำ กรุณาให้ผู้จัดตารางตรวจสอบก่อนอนุมัติ',409,'duplicate_lesson'); }
                 $subId = 'SUB-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(4)));
-                $insert = $database->prepare('INSERT INTO substitute_teachings (id, official_duty_id, original_teacher_id, original_teacher_name, substitute_teacher_id, substitute_teacher_name, teaching_date, period, teaching_time, grade_level, subject_code, subject_name, leave_reason, academic_year, semester, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $insert = $database->prepare('INSERT INTO substitute_teachings (id, official_duty_id, original_teacher_id, original_teacher_name, substitute_teacher_id, substitute_teacher_name, teaching_date, period, teaching_time, grade_level, subject_code, subject_name, leave_reason, academic_year, semester, created_by, time_schedule_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)');
                 try {
                     $insert->execute([$subId,$id,$duty['user_id'],$duty['user_name'],$teacher['id'],$teacher['name'],$lesson['date'],$lesson['period'],$times[(int)$lesson['period']] ?? '',$lesson['gradeLevel'],$lesson['subjectCode'],$lesson['subjectName'],'ไปราชการ: '.$duty['title'],$duty['academic_year'],$duty['semester'],$duty['user_id']]);
                 } catch (PDOException $e) {

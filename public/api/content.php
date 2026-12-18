@@ -24,6 +24,8 @@ $database->exec(
         view_count int unsigned NOT NULL DEFAULT 0,
         attachment_url text NULL,
         attachment_name varchar(255) NULL,
+        academic_year varchar(10) NULL,
+        semester varchar(1) NULL,
         created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -43,6 +45,8 @@ $database->exec(
         file_url text NULL,
         file_name varchar(255) NOT NULL DEFAULT '',
         file_size varchar(50) NOT NULL DEFAULT '',
+        academic_year varchar(10) NULL,
+        semester varchar(1) NULL,
         created_by varchar(20) NOT NULL,
         created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -52,6 +56,20 @@ $database->exec(
         KEY school_orders_creator (created_by)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
 );
+
+// Add period columns to databases created before period-based content history.
+foreach ([
+    ['school_news', 'academic_year varchar(10) NULL'],
+    ['school_news', 'semester varchar(1) NULL'],
+    ['school_orders', 'academic_year varchar(10) NULL'],
+    ['school_orders', 'semester varchar(1) NULL'],
+] as [$table, $definition]) {
+    $column = explode(' ', $definition, 2)[0];
+    $columns = $database->query("SHOW COLUMNS FROM {$table}")->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array($column, $columns, true)) {
+        $database->exec("ALTER TABLE {$table} ADD COLUMN {$definition}");
+    }
+}
 
 function news_payload(array $row): array
 {
@@ -69,6 +87,8 @@ function news_payload(array $row): array
         'viewCount' => (int) $row['view_count'],
         'attachmentUrl' => (string) ($row['attachment_url'] ?? ''),
         'attachmentName' => (string) ($row['attachment_name'] ?? ''),
+        'academicYear' => (string) ($row['academic_year'] ?? ''),
+        'semester' => (string) ($row['semester'] ?? ''),
     ];
 }
 
@@ -86,6 +106,8 @@ function order_payload(array $row): array
         'fileUrl' => (string) ($row['file_url'] ?? ''),
         'fileName' => (string) $row['file_name'],
         'fileSize' => (string) $row['file_size'],
+        'academicYear' => (string) ($row['academic_year'] ?? ''),
+        'semester' => (string) ($row['semester'] ?? ''),
     ];
 }
 
@@ -108,10 +130,8 @@ function content_replacement(string $field, string $folder, int $limit, array $t
 
 function require_content_publisher(array $user): void
 {
-    $allowedRoles = ['admin', 'director', 'head', 'academic_affairs'];
-    if (!in_array((string) ($user['role'] ?? ''), $allowedRoles, true)) {
-        api_error('คุณไม่มีสิทธิ์เผยแพร่ข่าวหรือคำสั่งโรงเรียน', 403, 'forbidden');
-    }
+    // Every authenticated staff member may publish announcements and orders.
+    // Authentication and active-account checks are still enforced by require_user().
 }
 
 function content_id(string $prefix): string
@@ -246,12 +266,65 @@ if ($action === 'create_news') {
     if ($title === '' || $content === '' || !in_array($category, $allowedCategories, true)) {
         api_error('กรุณากรอกข้อมูลข่าวให้ครบถ้วน', 422, 'validation_error');
     }
+    $imageUrl = trim((string) ($input['imageUrl'] ?? ''));
+    $image = $_FILES['image'] ?? null;
+    if (is_array($image) && (int) ($image['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        if ((int) ($image['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            api_error('ไม่สามารถอัปโหลดรูปภาพได้', 422, 'image_upload_error');
+        }
+        $fileSize = (int) ($image['size'] ?? 0);
+        if ($fileSize <= 0 || $fileSize > 5 * 1024 * 1024) {
+            api_error('รูปภาพต้องมีขนาดไม่เกิน 5 MB', 422, 'image_too_large');
+        }
+        $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file((string) ($image['tmp_name'] ?? ''));
+        $mimeExtensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        if (!isset($mimeExtensions[$mimeType])) {
+            api_error('รองรับเฉพาะรูปภาพ JPG, PNG หรือ WebP', 422, 'unsupported_image');
+        }
+        $directory = __DIR__ . '/../uploads/news';
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            api_error('ไม่สามารถสร้างพื้นที่จัดเก็บรูปภาพได้', 500, 'image_storage_error');
+        }
+        $storedName = bin2hex(random_bytes(16)) . '.' . $mimeExtensions[$mimeType];
+        $storedPath = $directory . '/' . $storedName;
+        if (!move_uploaded_file((string) $image['tmp_name'], $storedPath)) {
+            api_error('ไม่สามารถบันทึกรูปภาพได้', 500, 'image_storage_error');
+        }
+        $imageUrl = '/uploads/news/' . $storedName;
+    }
+    $attachmentUrl = trim((string) ($input['attachmentUrl'] ?? ''));
+    $attachmentName = trim((string) ($input['attachmentName'] ?? ''));
+    $attachment = $_FILES['attachment'] ?? null;
+    if (is_array($attachment) && (int) ($attachment['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        if ((int) ($attachment['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            api_error('ไม่สามารถอัปโหลดเอกสาร PDF ได้', 422, 'attachment_upload_error');
+        }
+        $fileSize = (int) ($attachment['size'] ?? 0);
+        if ($fileSize <= 0 || $fileSize > 15 * 1024 * 1024) {
+            api_error('เอกสาร PDF ต้องมีขนาดไม่เกิน 15 MB', 422, 'attachment_too_large');
+        }
+        $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file((string) ($attachment['tmp_name'] ?? ''));
+        if ($mimeType !== 'application/pdf') {
+            api_error('รองรับเฉพาะเอกสาร PDF เท่านั้น', 422, 'unsupported_attachment');
+        }
+        $directory = __DIR__ . '/../uploads/news-documents';
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            api_error('ไม่สามารถสร้างพื้นที่จัดเก็บเอกสารได้', 500, 'attachment_storage_error');
+        }
+        $storedName = bin2hex(random_bytes(16)) . '.pdf';
+        $storedPath = $directory . '/' . $storedName;
+        if (!move_uploaded_file((string) $attachment['tmp_name'], $storedPath)) {
+            api_error('ไม่สามารถบันทึกเอกสาร PDF ได้', 500, 'attachment_storage_error');
+        }
+        $attachmentUrl = '/uploads/news-documents/' . $storedName;
+        $attachmentName = basename((string) ($attachment['name'] ?? 'เอกสารประกอบ.pdf'));
+    }
     $id = content_id('news');
     $statement = $database->prepare(
         'INSERT INTO school_news
          (id, title, content, category, author_id, author_name, department, published_date,
-          image_url, is_pinned, attachment_url, attachment_name)
-         VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE(), ?, ?, ?, ?)'
+          image_url, is_pinned, attachment_url, attachment_name, academic_year, semester)
+         VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE(), ?, ?, ?, ?, ?, ?)'
     );
     $statement->execute([
         $id,
@@ -261,10 +334,12 @@ if ($action === 'create_news') {
         (string) $currentUser['id'],
         (string) $currentUser['name'],
         (string) ($currentUser['department'] ?? ''),
-        trim((string) ($input['imageUrl'] ?? '')),
+        $imageUrl,
         !empty($input['isPinned']) ? 1 : 0,
-        trim((string) ($input['attachmentUrl'] ?? '')),
-        trim((string) ($input['attachmentName'] ?? '')),
+        $attachmentUrl,
+        $attachmentName,
+        trim((string) ($input['academicYear'] ?? '')) ?: null,
+        in_array((string) ($input['semester'] ?? ''), ['1', '2'], true) ? (string) $input['semester'] : null,
     ]);
     $lookup = $database->prepare('SELECT * FROM school_news WHERE id = ? LIMIT 1');
     $lookup->execute([$id]);
@@ -333,8 +408,8 @@ if ($action === 'create_order') {
         $statement = $database->prepare(
             'INSERT INTO school_orders
              (id, order_number, title, category, sign_date, signed_by, department,
-              file_url, file_name, file_size, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+              file_url, file_name, file_size, created_by, academic_year, semester)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $statement->execute([
             $id,
@@ -348,6 +423,8 @@ if ($action === 'create_order') {
             mb_substr($originalName, 0, 255),
             number_format($fileSize / 1024 / 1024, 1) . ' MB',
             (string) $currentUser['id'],
+            trim((string) ($input['academicYear'] ?? '')) ?: null,
+            in_array((string) ($input['semester'] ?? ''), ['1', '2'], true) ? (string) $input['semester'] : null,
         ]);
     } catch (PDOException $exception) {
         if (is_file($storedPath)) unlink($storedPath);

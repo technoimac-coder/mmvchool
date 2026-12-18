@@ -49,7 +49,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 export function TimetableModule() {
   const { t } = useLanguage();
-  const { currentUser, users } = useApp();
+  const { currentUser, users, substituteLessons } = useApp();
   const canEdit = currentUser.role === 'admin' || currentUser.role === 'director';
   const [managing, setManaging] = useState(false);
   const [profile, setProfile] = useState('');
@@ -98,6 +98,7 @@ const [error, setError] = useState(false);
   const [room, setRoom] = useState('');
   const [page, setPage] = useState(0);
   const [weekly, setWeekly] = useState(false);
+  const [substituteDate, setSubstituteDate] = useState('');
 
   const [clock, setClock] = useState<ReturnType<typeof readSchoolClock> | null>(null);
 
@@ -135,11 +136,46 @@ const [error, setError] = useState(false);
   const hasChanges = Boolean(replacement || changedCourse);
 const teacherQuery = normalize(teacher);
   const periods = [...new Set((lessons ?? []).flatMap(row => row.period == null ? [] : [row.period]))].sort((a, b) => a - b);
+  const selectedDate = substituteDate || (clock ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Bangkok' }).format(new Date()) : '');
+  const selectedWeekday = selectedDate ? new Date(selectedDate + 'T00:00:00Z').getUTCDay() : 0;
+  const classKey = (value: string) => normalize(value).replace(/^ม\.?\s*/, '').replace(/\s/g, '');
+  const activeAssignments = substituteLessons.filter(assignment =>
+    assignment.date === selectedDate && assignment.stage !== 'rejected' && assignment.status !== 'rejected'
+  );
+  const assignmentsByLesson = new Map((lessons ?? []).filter(row =>
+    row.day_order === selectedWeekday && row.period !== null && row.class_group && row.course_code
+  ).map(row => {
+    const assignments = activeAssignments.filter(assignment => {
+      const range = assignment.periodLabel?.trim().match(/^(\d+)\s*[-–]\s*(\d+)$/);
+      const slot = row.period ?? 0;
+      const coversPeriod = range ? Number(range[1]) <= slot && slot <= Number(range[2]) : assignment.period === slot;
+      return coversPeriod && normalize(assignment.originalTeacherId) === normalize(row.teacher_id) &&
+        classKey(assignment.gradeLevel) === classKey(row.class_group) &&
+        normalize(assignment.subjectCode) === normalize(row.course_code);
+    });
+    return [row.lesson_id, assignments.length === 1 ? assignments[0] : undefined] as const;
+  }));
+  const matchesTeacher = (row: Lesson) => {
+    const assignment = assignmentsByLesson.get(row.lesson_id);
+    return !teacherQuery || [row.teacher_id, row.teacher_name, assignment?.substituteTeacherId, assignment?.substituteTeacherName]
+      .some(value => normalize(value ?? '').includes(teacherQuery));
+  };
+  const substituteDetails = (row: Lesson) => {
+    const assignment = assignmentsByLesson.get(row.lesson_id);
+    if (!assignment) return null;
+    return (
+      <div className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-950">
+        <p className="font-semibold">{t('สอนแทน', 'Substitute')}{' · '}{assignment.substituteTeacherName}</p>
+        <p>{[assignment.subjectName, assignment.subjectCode].filter(Boolean).join(' · ')}</p>
+        {assignment.stage === 'pending_ack' && <p>{t('รอครูรับทราบ', 'Awaiting confirmation')}</p>}
+      </div>
+    );
+  };
   const matching = (lessons ?? []).filter(row =>
     (!day || String(row.day_order) === day) &&
     (!period || String(row.period) === period) &&
     (!time || (row.start_time && row.end_time && row.start_time <= time && time < row.end_time)) &&
-    (!teacherQuery || normalize(row.teacher_id).includes(teacherQuery) || normalize(row.teacher_name).includes(teacherQuery)) &&
+    matchesTeacher(row) &&
     normalize(row.class_group).includes(normalize(group)) &&
     normalize(row.room).includes(normalize(room))
   );
@@ -255,6 +291,9 @@ const teacherQuery = normalize(teacher);
             {weekdays.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
           </select>
         </Field>
+        <Field label={t('วันที่แสดงการสอนแทน', 'Substitute teaching date')}>
+          <input className={inputClass} type="date" value={selectedDate} onChange={change(setSubstituteDate)} />
+        </Field>
         <Field label={t('คาบ', 'Period')}>
           <select className={inputClass} value={period} onChange={change(setPeriod)}>
             <option value="">{all}</option>
@@ -321,6 +360,7 @@ const teacherQuery = normalize(teacher);
                               <li key={row.lesson_id} className={`rounded-lg p-2 ${isCurrent(row) ? 'bg-teal-50 ring-1 ring-teal-300' : 'bg-slate-50'}`}>
                                 <p className="font-semibold">{[row.course_code, row.activity].filter(Boolean).join(' · ')}</p>
                                 <p>{row.teacher_name} <span className="text-slate-600">{row.teacher_id}</span></p>
+                                {substituteDetails(row)}
                                 <p>{[row.class_group && (t('ชั้น', 'Class') + ' ' + row.class_group), row.room && (t('ห้อง', 'Room') + ' ' + row.room)].filter(Boolean).join(' · ')}</p>
                                 <p className="whitespace-nowrap text-slate-600">{[row.start_time, row.end_time].filter(Boolean).join(' – ')}</p>
                                 <small className="text-slate-600" title={row.schedule_label}>{t('ตารางต้นฉบับ', 'Source profile')} {row.schedule_profile_id}</small>
@@ -354,7 +394,7 @@ const teacherQuery = normalize(teacher);
                     <td className="whitespace-nowrap px-3 py-2">{[row.start_time, row.end_time].filter(Boolean).join(' – ')}
                       {isCurrent(row) && <small className="block font-semibold text-teal-800">{t('กำลังสอน', 'In progress')}</small>}
                     </td>
-                    <td className="px-3 py-2">{row.teacher_name}<small className="block text-slate-600">{row.teacher_id}</small></td>
+                    <td className="px-3 py-2">{row.teacher_name}<small className="block text-slate-600">{row.teacher_id}</small>{substituteDetails(row)}</td>
                     <td className="px-3 py-2">{[row.course_code, row.activity].filter(Boolean).join(' · ')}</td>
                     <td className="px-3 py-2">{row.class_group}</td>
                     <td className="px-3 py-2">{row.room}</td>

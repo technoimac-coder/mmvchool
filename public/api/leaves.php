@@ -13,6 +13,7 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 try { $database->exec("ALTER TABLE leave_requests ADD COLUMN attachments longtext NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 try { $database->exec("ALTER TABLE leave_requests ADD COLUMN academic_year varchar(10) NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 try { $database->exec("ALTER TABLE leave_requests ADD COLUMN semester varchar(1) NULL"); } catch (Throwable $ignored) { /* column already exists */ }
+try { $database->exec("ALTER TABLE leave_requests ADD COLUMN secretary_ack json DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 try { $database->exec("ALTER TABLE leave_requests ADD COLUMN deleted_at datetime DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 try { $database->exec("ALTER TABLE leave_requests ADD COLUMN deleted_by varchar(20) DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 $database->exec("UPDATE leave_requests SET academic_year = CASE WHEN MONTH(created_at) < 5 THEN YEAR(created_at) + 542 ELSE YEAR(created_at) + 543 END, semester = CASE WHEN MONTH(created_at) BETWEEN 5 AND 10 THEN '1' ELSE '2' END WHERE academic_year IS NULL OR semester IS NULL");
@@ -21,16 +22,30 @@ pending_request_install($database,'leave');
 try { $database->exec("ALTER TABLE leave_requests ADD COLUMN cancellation json DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 
 $leaveApprovers = [
-    'admin_review' => workflow_assignee('pipe-leave', 2, 'MMV14'),
-    'deputy_approval' => workflow_assignee('pipe-leave', 3, 'MMV04'),
-    'director_approval' => workflow_assignee('pipe-leave', 4, 'MMV01'),
+    'secretary_ack' => workflow_assignee('pipe-leave', 2, 'MMV14'),
+    'admin_review' => workflow_assignee('pipe-leave', 3, 'MMV14'),
+    'deputy_approval' => workflow_assignee('pipe-leave', 4, 'MMV04'),
+    'director_approval' => workflow_assignee('pipe-leave', 5, 'MMV01'),
 ];
 $foreignLeaveReviewerId = workflow_assignee('pipe-leave-foreign', 1, 'MMV11');
+
+function leave_summary_viewer_ids(): array
+{
+    foreach (workflow_pipelines() as $pipeline) {
+        if (!is_array($pipeline) || (string) ($pipeline['id'] ?? '') !== 'pipe-leave-summary') continue;
+        return array_values(array_unique(array_filter(array_map(
+            static fn(array $step): string => trim((string) ($step['assignedUserId'] ?? '')),
+            is_array($pipeline['steps'] ?? null) ? $pipeline['steps'] : []
+        ))));
+    }
+    return [];
+}
 
 function can_view_all_leave_records(array $user, array $approvers): bool
 {
     return is_executive_role($user)
-        || in_array((string) ($user['id'] ?? ''), array_values($approvers), true);
+        || in_array((string) ($user['id'] ?? ''), array_values($approvers), true)
+        || in_array((string) ($user['id'] ?? ''), leave_summary_viewer_ids(), true);
 }
 
 function is_foreign_leave_request(PDO $database, array $leave): bool
@@ -103,7 +118,7 @@ function leave_payload(array $row): array
     foreach (['other_leave_details' => 'otherLeaveDetails', 'signature_url' => 'signatureUrl'] as $column => $key) {
         if (!empty($row[$column])) $payload[$key] = (string) $row[$column];
     }
-    foreach (['leave_stats' => 'leaveStats', 'admin_review' => 'adminReview', 'deputy_approval' => 'deputyApproval', 'director_approval' => 'directorApproval'] as $column => $key) {
+    foreach (['leave_stats' => 'leaveStats', 'secretary_ack' => 'secretaryAck', 'admin_review' => 'adminReview', 'deputy_approval' => 'deputyApproval', 'director_approval' => 'directorApproval'] as $column => $key) {
         $value = leave_json($row[$column] ?? null);
         if ($value !== null) $payload[$key] = $value;
     }
@@ -125,7 +140,7 @@ function enrich_leave_history(PDO $database, array $rows): array
     $foreignUsers = $database->prepare("SELECT id FROM users WHERE personnel_type = 'ครูต่างชาติ' AND id IN ($idPlaceholders)");
     $foreignUsers->execute($userIds);
     $foreignUserIds = array_fill_keys($foreignUsers->fetchAll(PDO::FETCH_COLUMN), true);
-    $normalReviewer = workflow_assignee('pipe-leave', workflow_assignee('pipe-leave', 5) !== '' ? 3 : 2, 'MMV14');
+    $normalReviewer = workflow_assignee('pipe-leave', 3, 'MMV14');
     $epReviewer = workflow_assignee('pipe-leave-foreign', 1, 'MMV11');
     $lookupReviewers = $database->prepare("SELECT id, name, position FROM users WHERE id IN (?, ?) AND status = 'active'");
     $lookupReviewers->execute([$normalReviewer, $epReviewer]);
@@ -225,7 +240,7 @@ if (($_GET['sick_notices'] ?? '') === '1') {
 }
 
 if ($method === 'GET') {
-    if ((string) ($currentUser['id'] ?? '') === $foreignLeaveReviewerId) {
+    if ((string) ($currentUser['id'] ?? '') === $foreignLeaveReviewerId && !can_view_all_leave_records($currentUser, $leaveApprovers)) {
         $statement = $database->prepare(
             "SELECT leave_requests.* FROM leave_requests
              WHERE leave_requests.deleted_at IS NULL
@@ -250,7 +265,41 @@ if ($method === 'GET') {
         $rows = $statement->fetchAll();
     }
     $rows = enrich_leave_history($database, $rows);
-    api_respond(['status' => 'success', 'data' => array_map('leave_payload', $rows)]);
+    // Stage the response on disk once it exceeds 2 MiB, so large attachments
+    // do not require a second, full copy of the list in PHP memory.
+    $response = fopen('php://temp/maxmemory:2097152', 'w+b');
+    if ($response === false) {
+        api_error('ไม่สามารถเตรียมข้อมูลใบลาได้', 500, 'leave_response_failed');
+    }
+
+    try {
+        $write = static function (string $chunk) use ($response): void {
+            if (fwrite($response, $chunk) !== strlen($chunk)) {
+                throw new RuntimeException('Could not write leave list response');
+            }
+        };
+        $write('{"status":"success","data":[');
+        $separator = '';
+        foreach ($rows as $index => $row) {
+            $encoded = json_encode(leave_payload($row), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $write($separator);
+            $write($encoded);
+            $separator = ',';
+            unset($rows[$index], $row, $encoded);
+        }
+        $write(']}');
+        if (!rewind($response)) {
+            throw new RuntimeException('Could not rewind leave list response');
+        }
+    } catch (RuntimeException | JsonException $exception) {
+        fclose($response);
+        error_log('Leave list response failed: ' . $exception->getMessage());
+        api_error('ไม่สามารถเตรียมข้อมูลใบลาได้', 500, 'leave_response_failed');
+    }
+
+    fpassthru($response);
+    fclose($response);
+    exit;
 }
 
 require_method('POST');
@@ -322,15 +371,14 @@ if ($action === 'cancel_approved') {
         'byName' => (string) $currentUser['name'],
         'at' => date(DATE_ATOM),
     ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-    $hasSecretaryStage = workflow_assignee('pipe-leave', 5) !== '';
     $reviewerId = is_ep_leave_request($database, $leave)
         ? $foreignLeaveReviewerId
-        : workflow_assignee('pipe-leave', $hasSecretaryStage ? 3 : 2, 'MMV14');
+        : workflow_assignee('pipe-leave', 3, 'MMV14');
     $recipients = array_unique(array_filter([
         (string) $leave['user_id'],
         $reviewerId,
-        workflow_assignee('pipe-leave', $hasSecretaryStage ? 4 : 3, 'MMV04'),
-        $hasSecretaryStage ? workflow_assignee('pipe-leave', 2, 'MMV14') : 'MMV14',
+        workflow_assignee('pipe-leave', 4, 'MMV04'),
+        workflow_assignee('pipe-leave', 2, 'MMV14'),
     ]));
     $database->beginTransaction();
     try {
@@ -360,6 +408,15 @@ if ($action === 'create') {
     foreach (['leaveType', 'startDate', 'endDate', 'reason'] as $field) {
         if (trim((string) ($input[$field] ?? '')) === '') api_error('กรุณากรอกข้อมูลใบลาให้ครบถ้วน', 422, 'validation_error');
     }
+    $duplicate = $database->prepare(
+        "SELECT id FROM leave_requests
+         WHERE user_id = ? AND leave_type = ? AND deleted_at IS NULL
+           AND status IN ('pending','approved') AND start_date <= ? AND end_date >= ?
+         ORDER BY created_at DESC LIMIT 1"
+    );
+    $duplicate->execute([$currentUser['id'], $input['leaveType'], $input['endDate'], $input['startDate']]);
+    $duplicateId = $duplicate->fetchColumn();
+    if ($duplicateId) api_error("มีใบลาประเภทเดียวกันในช่วงวันที่นี้แล้ว เลขที่ {$duplicateId} กรุณาเปิดตรวจสอบรายการเดิม", 409, 'duplicate_request');
     $schedule = null;
     if (array_key_exists('leaveSchedule', $input)) {
         try { $schedule = leave_schedule_validate($input['leaveSchedule'], (string)$input['startDate'], (string)$input['endDate']); }
@@ -386,7 +443,7 @@ if ($action === 'create') {
     ]);
     $created = find_leave($database, $id);
     $isForeignLeave = is_foreign_leave_request($database, $created);
-    $firstApproverId = leave_approver_for($database, $leaveApprovers, $foreignLeaveReviewerId, 'admin_review', $created);
+    $firstApproverId = leave_approver_for($database, $leaveApprovers, $foreignLeaveReviewerId, 'secretary_ack', $created);
     notify_leave_user($database, $firstApproverId, 'มีใบลาใหม่รอตรวจสอบ', [
         'เลขที่' => $id, 'ผู้ยื่น' => $currentUser['name'], 'ประเภท' => $input['leaveType'],
         'วันที่' => $input['startDate'] . ' ถึง ' . $input['endDate'], 'จำนวน' => $totalDays . ' วัน',
@@ -405,8 +462,12 @@ if ($action === 'delete') {
         $statement->execute([$leaveId]);
         $leave = $statement->fetch();
         if (!$leave) api_error('ไม่พบใบลา', 404, 'leave_not_found');
-        if ((string) $leave['user_id'] !== (string) $currentUser['id']) api_error('ลบได้เฉพาะใบลาของตนเอง', 403, 'forbidden');
-        if (!pending_request_editable('leave', $leave)) api_error('ลบไม่ได้ เนื่องจากเลขานุการรับทราบหรือเริ่มดำเนินการแล้ว', 409, 'leave_processing_started');
+        if ((string) $leave['user_id'] !== (string) $currentUser['id']) {
+            api_error('ลบได้เฉพาะใบลาของตนเอง', 403, 'forbidden');
+        }
+        if (!pending_request_editable('leave', $leave)) {
+            api_error('ลบไม่ได้ เนื่องจากเลขานุการรับทราบหรือเริ่มดำเนินการแล้ว', 409, 'leave_processing_started');
+        }
 
         $update = $database->prepare('UPDATE leave_requests SET deleted_at = NOW(), deleted_by = ? WHERE id = ? AND deleted_at IS NULL');
         $update->execute([(string) $currentUser['id'], $leaveId]);
@@ -420,19 +481,20 @@ if ($action === 'delete') {
     }
 }
 
-if (in_array($action, ['review', 'approve_deputy', 'approve_director', 'reject'], true)) {
+if (in_array($action, ['acknowledge_secretary', 'review', 'approve_deputy', 'approve_director', 'reject'], true)) {
     $leave = pending_request_processing_lock($database,'leave',(string)($input['leaveId']??''),$input);
-    $expectedStage = $action === 'review' ? 'admin_review' : ($action === 'approve_deputy' ? 'deputy_approval' : ($action === 'approve_director' ? 'director_approval' : (string) ($input['stage'] ?? '')));
+    $expectedStage = $action === 'acknowledge_secretary' ? 'secretary_ack' : ($action === 'review' ? 'admin_review' : ($action === 'approve_deputy' ? 'deputy_approval' : ($action === 'approve_director' ? 'director_approval' : (string) ($input['stage'] ?? ''))));
     if (($leave['status'] ?? '') !== 'pending' || ($leave['current_stage'] ?? '') !== $expectedStage) api_error('สถานะใบลาถูกเปลี่ยนไปแล้ว', 409, 'stale_leave');
     $expectedApproverId = leave_approver_for($database, $leaveApprovers, $foreignLeaveReviewerId, $expectedStage, $leave);
     if (($currentUser['id'] ?? '') !== $expectedApproverId) api_error('รายการนี้ไม่ใช่ขั้นตอนลงนามของคุณ', 403, 'forbidden');
     $isForeignLeave = is_foreign_leave_request($database, $leave);
+    if ($expectedStage === 'secretary_ack' && $action === 'reject') api_error('เลขานุการมีหน้าที่รับทราบและส่งต่อเท่านั้น', 422, 'secretary_ack_only');
     $review = json_encode([
         'approvedBy' => $currentUser['name'], 'approverRole' => $currentUser['position'] ?? '', 'date' => date('Y-m-d'),
         'comment' => trim((string) ($input['comment'] ?? '')), 'status' => $action === 'reject' ? 'rejected' : 'approved',
         'signatureUrl' => $input['signatureUrl'] ?? null,
     ], JSON_UNESCAPED_UNICODE);
-    $column = $expectedStage === 'admin_review' ? 'admin_review' : ($expectedStage === 'deputy_approval' ? 'deputy_approval' : 'director_approval');
+    $column = $expectedStage === 'secretary_ack' ? 'secretary_ack' : ($expectedStage === 'admin_review' ? 'admin_review' : ($expectedStage === 'deputy_approval' ? 'deputy_approval' : 'director_approval'));
     if ($action === 'reject') {
         $sql = "UPDATE leave_requests SET $column = ?, status = 'rejected', current_stage = 'rejected' WHERE id = ? AND status = 'pending' AND current_stage = ?";
         $database->prepare($sql)->execute([$review, $leave['id'], $expectedStage]);
@@ -442,7 +504,7 @@ if (in_array($action, ['review', 'approve_deputy', 'approve_director', 'reject']
             'ดำเนินการโดย' => $currentUser['name'],
         ], (string) $leave['id'], $isForeignLeave);
     } else {
-        $nextStage = $expectedStage === 'admin_review' ? 'deputy_approval' : ($expectedStage === 'deputy_approval' ? 'director_approval' : 'academic_substitute');
+        $nextStage = $expectedStage === 'secretary_ack' ? 'admin_review' : ($expectedStage === 'admin_review' ? 'deputy_approval' : ($expectedStage === 'deputy_approval' ? 'director_approval' : 'academic_substitute'));
         $status = $expectedStage === 'director_approval' ? 'approved' : 'pending';
         $sql = "UPDATE leave_requests SET $column = ?, status = ?, current_stage = ? WHERE id = ? AND status = 'pending' AND current_stage = ?";
         $database->prepare($sql)->execute([$review, $status, $nextStage, $leave['id'], $expectedStage]);

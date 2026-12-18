@@ -1485,7 +1485,7 @@ const calendarYear = currentCalendarDate.getFullYear();
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 rounded-2xl">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 p-3 bg-slate-50 rounded-2xl [&>div]:min-w-0 [&>div]:wrap-break-word">
                 <div>ผู้ขอใช้รถ: <strong>{selectedBooking.userName}</strong></div>
                 <div>สังกัด: <strong>{selectedBooking.department}</strong></div>
                 <div>วัตถุประสงค์: <strong>{selectedBooking.purpose}</strong></div>
@@ -1576,6 +1576,7 @@ const calendarYear = currentCalendarDate.getFullYear();
               plate={printPlate}
               driverName={printDriverName}
               driverPhone={selectedBooking.assignedDriverPhone}
+              deputyName={users.find(user => user.id === vehicleDeputyId)?.name}
             />
           </div>
         </div>,

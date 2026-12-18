@@ -1099,19 +1099,19 @@ export const OfficialDutyModule: React.FC<OfficialDutyModuleProps> = ({ onNaviga
               {/* Memo Document Details */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-800 text-sm">{selectedDuty.title}</div>
-                <div className="grid grid-cols-2 gap-2 text-slate-600">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-slate-600 [&>div]:min-w-0 [&>div]:wrap-break-word">
                   <div><strong>ผู้ขอไปราชการ:</strong> {selectedDuty.userName} ({selectedDuty.department})</div>
                   <div><strong>สถานที่:</strong> {selectedDuty.location}</div>
                   <div><strong>วันที่เดินทาง:</strong> {selectedDuty.startDate} ถึง {selectedDuty.endDate} ({selectedDuty.totalDays} วัน)</div>
                   <div><strong>งบประมาณ:</strong> {selectedDuty.budgetCustomText || (selectedDuty.budgetAmount > 0 ? `${selectedDuty.budgetAmount.toLocaleString()} บาท` : 'ไม่มีค่าใช้จ่าย')}</div>
-                  <div className="col-span-2"><strong>ผู้ร่วมเดินทาง:</strong> {(selectedDuty.participants || []).filter(name => name.trim() !== selectedDuty.userName.trim()).join(', ') || '-'}</div>
+                  <div className="md:col-span-2"><strong>ผู้ร่วมเดินทาง:</strong> {(selectedDuty.participants || []).filter(name => name.trim() !== selectedDuty.userName.trim()).join(', ') || '-'}</div>
                   {selectedDuty.vehicleType === 'school_vehicle' && (
-                    <div className="col-span-2">
+                    <div className="md:col-span-2">
                       <strong>พาหนะ:</strong> รถยนต์ราชการ {selectedDuty.vehicleName || ''} (ทะเบียน {selectedDuty.licensePlate || ''}) | คนขับ: {selectedDuty.driverName || ''} | ผู้ควบคุม: {selectedDuty.supervisorName || selectedDuty.userName}
                     </div>
                   )}
                   {selectedDuty.vehicleType === 'personal_car' && (
-                    <div className="col-span-2">
+                    <div className="md:col-span-2">
                       <strong>พาหนะ:</strong> รถยนต์ส่วนตัว ทะเบียน {selectedDuty.personalLicensePlate || 'กข-1234 ระยอง'}
                     </div>
                   )}

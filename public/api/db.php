@@ -85,33 +85,6 @@ function workflow_pipelines(): array
     return $pipelines = is_array($decoded) && array_is_list($decoded) ? $decoded : [];
 }
 
-function ensure_official_duty_pipeline(PDO $database): void
-{
-    $tableExists = $database->query("SHOW TABLES LIKE 'approval_pipelines'")->fetchColumn();
-    if (!$tableExists) return;
-    $query = $database->prepare('SELECT pipeline_json FROM approval_pipelines WHERE pipeline_id = ? LIMIT 1');
-    $query->execute(['pipe-duty']);
-    $json = $query->fetchColumn();
-    if (!is_string($json) || $json === '') return;
-    $pipeline = json_decode($json, true);
-    if (!is_array($pipeline) || !is_array($pipeline['steps'] ?? null)) return;
-    $steps = $pipeline['steps'];
-    if (count($steps) !== 3 || (int) ($steps[1]['stepNumber'] ?? 0) !== 2
-        || (int) ($steps[2]['stepNumber'] ?? 0) !== 3) return;
-    // Preserve administrator-selected deputy and director accounts when adding
-    // the missing secretary stage to older three-step configurations.
-    $steps[1]['stepNumber'] = 3;
-    $steps[2]['stepNumber'] = 4;
-    array_splice($steps, 1, 0, [[
-        'stepNumber' => 2, 'stepName' => 'เลขานุการ รับทราบคำขอไปราชการ',
-        'assignedUserId' => 'MMV14',
-        'description' => 'เลขานุการรับทราบหรือตีกลับพร้อมเหตุผลก่อนส่งต่อรองผู้อำนวยการ',
-    ]]);
-    $pipeline['steps'] = $steps;
-    $save = $database->prepare('UPDATE approval_pipelines SET pipeline_json = ? WHERE pipeline_id = ? AND pipeline_json = ?');
-    $save->execute([json_encode($pipeline, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'pipe-duty', $json]);
-}
-
 function workflow_assignee(string $pipelineId, int $stepNumber, string $fallback = ''): string
 {
     foreach (workflow_pipelines() as $pipeline) {
@@ -146,6 +119,7 @@ function ensure_repair_assignments(PDO $database): void
       pipeline_id varchar(80) NOT NULL,
       step_number tinyint unsigned NOT NULL,
       user_id varchar(20) NOT NULL,
+      user_ids longtext DEFAULT NULL,
       updated_by varchar(20) DEFAULT NULL,
       updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY repair_pipeline_step (pipeline_id, step_number),
@@ -157,6 +131,8 @@ function ensure_repair_assignments(PDO $database): void
         $configuredUserId = workflow_assignee($definition['pipeline'], $definition['step'], $definition['default']);
         $insert->execute([$roleKey, $definition['label'], $definition['pipeline'], $definition['step'], $configuredUserId]);
     }
+    try { $database->exec('ALTER TABLE repair_assignments ADD COLUMN user_ids longtext DEFAULT NULL AFTER user_id'); }
+    catch (Throwable $ignored) { /* column already exists */ }
 }
 
 function repair_assignment(PDO $database, string $roleKey, string $fallback = ''): string
@@ -190,4 +166,7 @@ if ($pdo instanceof PDO && (PHP_SAPI === 'cli' || !empty($_SESSION['user']['id']
     require_once __DIR__ . '/line-outbox.php';
     try { line_outbox_install($pdo); }
     catch (Throwable $exception) { error_log('LINE outbox schema is not ready: ' . $exception->getCode()); }
+    require_once __DIR__ . '/web-push.php';
+    try { web_push_install($pdo); }
+    catch (Throwable $exception) { error_log('Web Push schema is not ready: ' . $exception->getCode()); }
 }

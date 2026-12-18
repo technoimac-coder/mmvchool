@@ -6,9 +6,10 @@
     "color": "emerald",
     "steps": [
       { "stepNumber": 1, "stepName": "ผู้ยื่นใบลา", "assignedUserId": "", "description": "ครูผู้ขอลากรอกข้อมูลในระบบ" },
-      { "stepNumber": 2, "stepName": "ผู้ตรวจสอบใบลา", "assignedUserId": "MMV14", "description": "ตรวจสอบวันลาคงเหลือ สถิติการลา และข้อมูลถูกต้อง" },
-      { "stepNumber": 3, "stepName": "รองผู้อำนวยการ พิจารณาอนุญาต", "assignedUserId": "MMV04", "description": "รอง ผอ. พิจารณาและลงนามอนุญาต" },
-      { "stepNumber": 4, "stepName": "ผู้อำนวยการ อนุมัติขั้นสุดท้าย", "assignedUserId": "MMV01", "description": "ผอ. ลงนามอนุมัติคำสั่ง" }
+      { "stepNumber": 2, "stepName": "เลขานุการ รับทราบใบลา", "assignedUserId": "MMV14", "description": "เลขานุการรับทราบข้อมูลผู้ลา แล้วส่งต่อให้ผู้ตรวจสอบใบลา (ไม่ใช่ขั้นอนุมัติ)" },
+      { "stepNumber": 3, "stepName": "ผู้ตรวจสอบใบลา", "assignedUserId": "MMV14", "description": "ตรวจสอบวันลาคงเหลือ สถิติการลา และข้อมูลถูกต้อง" },
+      { "stepNumber": 4, "stepName": "รองผู้อำนวยการ พิจารณาอนุญาต", "assignedUserId": "MMV04", "description": "รอง ผอ. พิจารณาและลงนามอนุญาต" },
+      { "stepNumber": 5, "stepName": "ผู้อำนวยการ อนุมัติขั้นสุดท้าย", "assignedUserId": "MMV01", "description": "ผอ. ลงนามอนุมัติคำสั่ง" }
     ]
   },
   {
@@ -39,7 +40,7 @@
     "color": "indigo",
     "steps": [
       { "stepNumber": 1, "stepName": "ผู้ยื่นคำขอไปราชการ", "assignedUserId": "", "description": "ครูกรอกบันทึกข้อความขอไปราชการ" },
-      { "stepNumber": 2, "stepName": "เลขานุการ รับทราบคำขอไปราชการ", "assignedUserId": "MMV14", "description": "เลขานุการรับทราบหรือตีกลับพร้อมเหตุผลก่อนส่งต่อรองผู้อำนวยการ" },
+      { "stepNumber": 2, "stepName": "เลขานุการ รับทราบคำขอไปราชการ", "assignedUserId": "MMV14", "description": "เลขานุการรับทราบและส่งต่อรองผู้อำนวยการ" },
       { "stepNumber": 3, "stepName": "รองผู้อำนวยการ ตรวจสอบงบประมาณและเสนอความเห็น", "assignedUserId": "MMV04", "description": "ตรวจสอบงบประมาณ ความเหมาะสม แผนงาน และเสนอความเห็นในขั้นตอนเดียว" },
       { "stepNumber": 4, "stepName": "ผู้อำนวยการ อนุมัติคำสั่ง", "assignedUserId": "MMV01", "description": "ผอ. ลงนามคำสั่งไปราชการ" }
     ]
@@ -87,6 +88,19 @@
       { "stepNumber": 2, "stepName": "เลขานุการ รับทราบ", "assignedUserId": "MMV14", "description": "เลขานุการรับทราบคำขอใช้สถานที่และส่งต่อขั้นตอนถัดไป" },
       { "stepNumber": 3, "stepName": "ผู้ดูแลอาคารสถานที่/เครื่องเสียง ยืนยันความพร้อม", "assignedUserId": "MMV03", "description": "ผู้ดูแลสถานที่ตรวจสอบความถูกต้อง ตรวจสอบความพร้อมของระบบและกดรับทราบเพื่อพร้อมใช้งาน" },
       { "stepNumber": 4, "stepName": "แจ้งกลับมายังผู้ขอใช้ จบงาน", "assignedUserId": "", "description": "ระบบแจ้งความคืบหน้าแจ้งกลับไปยังผู้ขอใช้เพื่อรับทราบและจบงาน" }
+    ]
+  },
+  {
+    "id": "pipe-leave-summary",
+    "systemName": "สิทธิ์ดูสรุปวันลา",
+    "icon": "📅",
+    "color": "emerald",
+    "steps": [
+      { "stepNumber": 1, "stepName": "ผู้ดูสรุปวันลาคนที่ 1", "assignedUserId": "", "description": "ดูและพิมพ์สรุปวันลาของบุคลากรทุกคน (ไม่มีสิทธิ์อนุมัติใบลาเพิ่ม)" },
+      { "stepNumber": 2, "stepName": "ผู้ดูสรุปวันลาคนที่ 2", "assignedUserId": "", "description": "ดูและพิมพ์สรุปวันลาของบุคลากรทุกคน (ไม่มีสิทธิ์อนุมัติใบลาเพิ่ม)" },
+      { "stepNumber": 3, "stepName": "ผู้ดูสรุปวันลาคนที่ 3", "assignedUserId": "", "description": "ดูและพิมพ์สรุปวันลาของบุคลากรทุกคน (ไม่มีสิทธิ์อนุมัติใบลาเพิ่ม)" },
+      { "stepNumber": 4, "stepName": "ผู้ดูสรุปวันลาคนที่ 4", "assignedUserId": "", "description": "ดูและพิมพ์สรุปวันลาของบุคลากรทุกคน (ไม่มีสิทธิ์อนุมัติใบลาเพิ่ม)" },
+      { "stepNumber": 5, "stepName": "ผู้ดูสรุปวันลาคนที่ 5", "assignedUserId": "", "description": "ดูและพิมพ์สรุปวันลาของบุคลากรทุกคน (ไม่มีสิทธิ์อนุมัติใบลาเพิ่ม)" }
     ]
   },
   {

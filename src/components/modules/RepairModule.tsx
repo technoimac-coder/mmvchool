@@ -592,20 +592,20 @@ export const RepairModule: React.FC = () => {
 
             <div className="py-4 space-y-4 text-xs">
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-slate-700">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 [&>div]:min-w-0 [&>div]:wrap-break-word">
                   <div><strong>ผู้แจ้ง:</strong> {selectedTicket.userName} ({selectedTicket.department})</div>
                   <div><strong>เบอร์โทร:</strong> {selectedTicket.userPhone || '-'}</div>
-                  <div className="col-span-2">
+                  <div className="md:col-span-2">
                     <strong>หมวดหมู่ & ผู้รับแจ้ง:</strong> <span className="font-bold text-indigo-700">{getCategoryInfo(selectedTicket.category).label}</span> (ส่งถึง {getCategoryInfo(selectedTicket.category).handler})
                   </div>
-                  <div className="col-span-2">
+                  <div className="md:col-span-2">
                     <strong>ห้อง / สถานที่:</strong> <span className="font-bold text-rose-700">{selectedTicket.location}</span>
                   </div>
-                  <div className="col-span-2">
+                  <div className="md:col-span-2">
                     <strong>รายการและอาการที่ชำรุด:</strong>
-                    <div className="mt-1 p-2.5 rounded-xl bg-white border border-slate-200 font-medium text-slate-800">
+                    <span className="font-medium text-slate-800">
                       {selectedTicket.title}
-                    </div>
+                    </span>
                   </div>
                   <div><strong>วันที่แจ้ง:</strong> {selectedTicket.createdAt}</div>
                 </div>

@@ -815,16 +815,17 @@ export const RoomBookingModule: React.FC = () => {
       {selectedBooking && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-indigo-50 text-indigo-800">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+              <div className="flex min-w-0 items-start gap-2">
+                <div className="shrink-0 p-2 rounded-xl bg-indigo-50 text-indigo-800">
                   <Building className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-800">
-                    รายการขอใช้อาคารสถานที่ (เลขที่ {selectedBooking.id})
+                  <h3 className="text-base font-bold leading-snug text-slate-800">
+                    รายการขอใช้อาคารสถานที่
                   </h3>
-                  <p className="text-xs text-slate-500">สถานะ: {getStageBadge(selectedBooking.bookingStage, selectedBooking.status, selectedBooking.roomName)}</p>
+                  <p className="mt-1 text-xs text-slate-600">เลขที่ <span className="whitespace-nowrap">{selectedBooking.id}</span></p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-slate-500">สถานะ: {getStageBadge(selectedBooking.bookingStage, selectedBooking.status, selectedBooking.roomName)}</p>
                 </div>
               </div>
               <button
@@ -837,23 +838,23 @@ export const RoomBookingModule: React.FC = () => {
 
             <div className="py-4 space-y-4 text-xs">
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-slate-700">
-                <div className="grid grid-cols-2 gap-2">
-                  <div><strong>อาคาร/ห้อง:</strong> <span className="font-bold text-indigo-700">{selectedBooking.roomName}</span></div>
-                  <div><strong>ผู้ขอ:</strong> {selectedBooking.userName} ({selectedBooking.department})</div>
-                  <div><strong>วันและเวลา:</strong> {selectedBooking.date} ({selectedBooking.startTime} - {selectedBooking.endTime} น.)</div>
-                  <div><strong>ผู้เข้าร่วม:</strong> {selectedBooking.attendeeCount} คน</div>
-                  <div className="col-span-2"><strong>หัวข้อการประชุม:</strong> {selectedBooking.title}</div>
-                  <div className="col-span-2">
+                <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 text-sm leading-relaxed sm:grid-cols-2">
+                  <div className="min-w-0 wrap-break-word"><strong>อาคาร/ห้อง:</strong> <span className="font-bold text-indigo-700">{selectedBooking.roomName}</span></div>
+                  <div className="min-w-0 wrap-break-word sm:col-span-2"><strong>ผู้ขอ:</strong> {selectedBooking.userName} <span className="text-xs text-slate-600">{selectedBooking.department && `(${selectedBooking.department})`}</span></div>
+                  <div className="min-w-0 wrap-break-word"><strong>วันและเวลา:</strong> <span className="whitespace-nowrap">{selectedBooking.date}</span>{' · '}<span className="whitespace-nowrap">{selectedBooking.startTime}–{selectedBooking.endTime} น.</span></div>
+                  <div className="min-w-0 wrap-break-word"><strong>ผู้เข้าร่วม:</strong> {selectedBooking.attendeeCount} คน</div>
+                  <div className="min-w-0 wrap-break-word sm:col-span-2"><strong>หัวข้อการประชุม:</strong> {selectedBooking.title}</div>
+                  <div className="min-w-0 wrap-break-word sm:col-span-2">
                     <strong>อุปกรณ์โสตฯ ที่ขอใช้:</strong> {selectedBooking.equipmentRequired.join(', ') || 'ไม่มี'}
                   </div>
                 </div>
               </div>
 
               {/* Google Calendar Sync Card */}
-              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="font-bold text-blue-900 flex items-center gap-1.5">
-                    <CalendarIcon className="w-4 h-4 text-blue-600" />
+                    <CalendarIcon className="w-4 h-4 shrink-0 text-blue-600" />
                     <span>บันทึกข้อมูลลง Google ปฏิทิน เพื่อแจ้งเตือน</span>
                   </div>
                   <div className="text-[11px] text-blue-700 mt-0.5">
@@ -871,7 +872,7 @@ export const RoomBookingModule: React.FC = () => {
                 </a>
               </div>
 
-              <button type="button" onClick={() => setPrintBooking(selectedBooking)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 px-4 py-2 text-indigo-700 font-bold"><Printer className="h-4 w-4" /> พิมพ์ / บันทึก PDF</button>
+              <button type="button" onClick={() => setPrintBooking(selectedBooking)} className="inline-flex min-w-0 items-start gap-2 rounded-xl border border-indigo-200 px-4 py-2 text-indigo-700 font-bold"><Printer className="h-4 w-4" /> พิมพ์ / บันทึก PDF</button>
               {/* Workflow Timeline */}
               <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                 <div className="font-bold text-slate-800">ประวัติขั้นตอนการอนุมัติ:</div>

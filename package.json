@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/publish-plesk.mjs",
     "start": "next start",
     "lint": "eslint src",
     "test": "node --test tests/*.test.mjs",

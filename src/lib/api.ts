@@ -758,6 +758,7 @@ export const diagnosticsApi = {
 export type LineDeliveryState = 'sent' | 'pending' | 'sending' | 'failed' | 'cancelled';
 export interface LineDeliveryReport {
   configured: boolean;
+  channels?: { substitute: boolean; eoffice: boolean };
   worker: { healthy: boolean; lastRunAt: string | null };
   summary: { sent: number; pending: number; failed: number; cancelled: number };
   page: number; total: number;
@@ -766,6 +767,9 @@ export interface LineDeliveryReport {
   accounts: Array<{ id: string; name: string; linked: boolean; linkedAt: string | null; lastAcceptedAt: string | null }>;
 }
 export const lineDeliveryApi = {
+  async testSelf(): Promise<void> {
+    await request('/api/line-delivery.php', { method: 'POST', body: JSON.stringify({ action: 'test_self' }) });
+  },
   async report(status = 'all', search = '', page = 1): Promise<LineDeliveryReport> {
     return request<LineDeliveryReport>('/api/line-delivery.php?' + new URLSearchParams({ status, search, page: String(page) }));
   },

@@ -84,6 +84,7 @@ const createLessonDraft = (date: string, period = '1'): LessonDraft => ({
 export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefillDuty }) => {
   const {
     currentUser,
+    academicPeriod,
     substituteLessons: allSubstituteLessons,
     addSubstituteLessons,
     acknowledgeSubstitute,
@@ -173,6 +174,7 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
     setLessonDrafts(prev => prev.length > 1 ? prev.filter(draft => draft.id !== id) : prev);
   };
 
+  const [checkingSchedule, setCheckingSchedule] = useState(false);
   const handleCreateSubstitute = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageSubstitute) {
@@ -216,7 +218,31 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
       return;
     }
 
-    const saved = await addSubstituteLessons(lessons.filter((lesson): lesson is NonNullable<typeof lesson> => lesson !== null));
+    if (checkingSchedule) return;
+    const readyLessons = lessons.filter((lesson): lesson is NonNullable<typeof lesson> => lesson !== null);
+    setCheckingSchedule(true);
+    let saved;
+    try {
+      if (academicPeriod.academicYear === '2569' && academicPeriod.semester === '2') {
+        try {
+          const response = await fetch('/api/timetable.php', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+          if (!response.ok) throw new Error('Timetable unavailable');
+          const { data } = await response.json() as { data: Array<{ teacher_id: string; day_order: number; period: number | null }> };
+          const conflict = readyLessons.find(lesson => {
+            const weekday = new Date(lesson.date + 'T00:00:00Z').getUTCDay();
+            const [first, last = first] = lesson.periodLabel.split('-').map(Number);
+            return data.some(slot => slot.teacher_id === lesson.substituteTeacherId && slot.day_order === weekday &&
+              slot.period !== null && slot.period >= first && slot.period <= last);
+          });
+          if (conflict && !window.confirm(`${conflict.substituteTeacherName} มีคาบสอนประจำทับวันที่ ${conflict.date} คาบ ${conflict.periodLabel} ต้องการบันทึกต่อหรือไม่?`)) return;
+        } catch {
+          if (!window.confirm('ตรวจตารางสอนประจำไม่ได้ ต้องการบันทึกต่อหรือไม่?')) return;
+        }
+      }
+      saved = await addSubstituteLessons(readyLessons);
+    } finally {
+      setCheckingSchedule(false);
+    }
     if (!saved) return;
 
     setShowModal(false);
@@ -624,7 +650,7 @@ export const SubstituteModule: React.FC<SubstituteModuleProps> = ({ initialPrefi
                   className="px-5 py-2.5 rounded-xl bg-teal-600 text-white font-bold hover:bg-teal-700 shadow-md shadow-teal-200 flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>บันทึก {lessonDrafts.length} คาบ & ส่งแจ้งเตือน</span>
+                  <span>{checkingSchedule ? 'กำลังตรวจตารางสอน…' : `บันทึก ${lessonDrafts.length} คาบ & ส่งแจ้งเตือน`}</span>
                 </button>
               </div>
             </form>

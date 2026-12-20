@@ -23,6 +23,18 @@ export function LineDeliveryPanel() {
   const [draft, setDraft] = useState('');
   const [page, setPage] = useState(1);
   const [view, setView] = useState<'jobs' | 'accounts'>('jobs');
+  const [testing, setTesting] = useState(false);
+  const testSelf = async () => {
+    setTesting(true);
+    try {
+      await lineDeliveryApi.testSelf();
+      addToast('LINE ตอบรับข้อความทดสอบแล้ว กรุณาตรวจแชทของคุณ', 'success');
+    } catch (failure) {
+      addToast(failure instanceof Error ? failure.message : 'ส่งข้อความทดสอบไม่สำเร็จ', 'error');
+    } finally {
+      setTesting(false);
+    }
+  };
   const [retrying, setRetrying] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,8 +67,14 @@ export function LineDeliveryPanel() {
         <button type="button" disabled={loading} onClick={() => void load()} className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50">{loading ? 'กำลังโหลด…' : 'โหลดสถานะใหม่'}</button>
       </div>
       <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">“LINE ตอบรับแล้ว” หมายถึง LINE รับคำขอส่งข้อความ ไม่ยืนยันว่าเปิดอ่านหรือได้รับบนมือถือ หากไม่ได้รับให้ตรวจการเพิ่มเพื่อน การบล็อก และการปิดแจ้งเตือน LINE OA</p>
+      <button type="button" disabled={testing || !report?.configured} onClick={() => void testSelf()} className="rounded-xl border px-4 py-2 text-sm disabled:opacity-50">
+        {testing ? 'กำลังส่งข้อความทดสอบ…' : 'ส่งทดสอบเข้า LINE ของฉัน'}
+      </button>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error} · ข้อมูลที่แสดงอาจไม่ใช่สถานะล่าสุด</p>}
       {report && <>
+        {report.channels && <p className="text-sm text-slate-700">
+          จัดครูสอนแทน · {report.channels.substitute ? 'เปิด LINE OA' : 'ปิด LINE OA'} / สารบรรณ e-Office · {report.channels.eoffice ? 'เปิด LINE OA' : 'ปิด LINE OA'}
+        </p>}
         {!report.configured && <p role="alert" className="text-sm text-rose-800">ยังไม่ได้ตั้งค่า LINE OA บนเซิร์ฟเวอร์</p>}
         <div className={`rounded-xl p-3 text-sm ${report.worker.healthy ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
           {report.worker.healthy ? 'ระบบตรวจสถานะการส่ง LINE ทำงานปกติ' : 'ระบบตรวจสถานะไม่ได้รายงานผลใน 3 นาทีล่าสุด กรุณาตรวจ Scheduled Tasks บนโฮสติ้ง'} · ล่าสุด {time(report.worker.lastRunAt)}

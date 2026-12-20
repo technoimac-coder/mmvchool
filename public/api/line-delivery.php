@@ -7,6 +7,21 @@ $db=require_database();
 line_outbox_install($db);
 if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
     require_csrf();$input=json_body();
+    if (($input['action'] ?? '') === 'test_self') {
+        $account = $db->prepare("SELECT line_user_id FROM line_accounts WHERE user_id = ? AND status = 'active'");
+        $account->execute([$operator['id']]);
+        $target = $account->fetchColumn();
+        if (!$target) api_error('กรุณาผูกบัญชี LINE ของคุณก่อนทดสอบ', 409, 'line_account_not_linked');
+        $token = line_notification_config()['token'];
+        if ($token === '') api_error('ยังไม่ได้ตั้งค่า LINE OA บนเซิร์ฟเวอร์', 503, 'line_not_configured');
+        if (!line_post_message('https://api.line.me/v2/bot/message/push', [
+            'to' => (string) $target,
+            'messages' => [['type' => 'text', 'text' => 'ทดสอบการแจ้งเตือน MMV Smart School']],
+        ], $token)) {
+            api_error('ส่งข้อความทดสอบไม่สำเร็จ กรุณาตรวจการตั้งค่า LINE OA', 502, 'line_test_failed');
+        }
+        api_respond(['status' => 'success']);
+    }
     if (($input['action']??'')!=='retry') api_error('ไม่รู้จักคำสั่ง',400,'unknown_action');
     if (line_notification_config()['token']==='') api_error('ยังไม่ได้ตั้งค่า LINE OA บนเซิร์ฟเวอร์',503,'line_not_configured');
     try {$ids=line_delivery_retry($db,(string)($input['id']??''),(int)($input['attempts']??-1));}
@@ -35,4 +50,4 @@ foreach($db->query("SELECT status,COUNT(*) AS total FROM line_notification_outbo
 $accounts=$db->query("SELECT u.id,u.name,la.linked_at,CASE WHEN la.user_id IS NULL THEN 0 ELSE 1 END AS linked,s.accepted_at FROM users u LEFT JOIN line_accounts la ON BINARY la.user_id=BINARY u.id AND la.status='active' LEFT JOIN (SELECT user_id,MAX(sent_at) AS accepted_at FROM line_notification_outbox WHERE status='sent' GROUP BY user_id) s ON BINARY s.user_id=BINARY u.id WHERE u.status='active' ORDER BY u.id")->fetchAll(PDO::FETCH_ASSOC);
 $accounts=array_map(static fn(array $row):array=>['id'=>$row['id'],'name'=>$row['name'],'linked'=>(bool)$row['linked'],'linkedAt'=>$row['linked_at'],'lastAcceptedAt'=>$row['accepted_at']],$accounts);
 $worker=$db->query("SELECT started_at,finished_at,last_error,TIMESTAMPDIFF(SECOND,GREATEST(COALESCE(started_at,'2000-01-01'),COALESCE(finished_at,'2000-01-01')),NOW()) AS age FROM line_delivery_worker_state WHERE id=1")->fetch(PDO::FETCH_ASSOC);
-api_respond(['status'=>'success','jobs'=>$jobs,'total'=>$total,'page'=>$page,'summary'=>$summary,'accounts'=>$accounts,'worker'=>['lastRunAt'=>$worker['finished_at']??null,'healthy'=>$worker && (int)$worker['age']<180 && $worker['last_error']===''],'configured'=>line_notification_config()['token']!=='']);
+api_respond(['status'=>'success','jobs'=>$jobs,'total'=>$total,'page'=>$page,'summary'=>$summary,'accounts'=>$accounts,'worker'=>['lastRunAt'=>$worker['finished_at']??null,'healthy'=>$worker && (int)$worker['age']<180 && $worker['last_error']===''],'configured'=>line_notification_config()['token']!=='','channels'=>['substitute'=>line_workflow_notification_enabled($db,'substitute'),'eoffice'=>line_workflow_notification_enabled($db,'eoffice')]]);

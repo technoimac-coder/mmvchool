@@ -60,6 +60,15 @@ export const LeaveStatisticsModule: React.FC = () => {
   const { language, t } = useLanguage();
   const { currentUser, users, leaveRequests: allLeaveRequests, pipelinesConfig } = useApp();
   const periodFilter = useAcademicPeriodRecords(allLeaveRequests);
+  const [staffDetail, setStaffDetail] = useState<string | null>(null);
+  const showStaffRequests = (staff: StaffLeaveSummary) => {
+    setStaffDetail(staff.userId || staff.userName);
+    const details = document.querySelector<HTMLDetailsElement>('#counted-leave-requests');
+    if (details) {
+      details.open = true;
+      details.scrollIntoView({ block: 'start' });
+    }
+  };
   const [search, setSearch] = useState('');
   const [reportStartDate, setReportStartDate] = useState('');
   const [reportEndDate, setReportEndDate] = useState('');
@@ -384,16 +393,18 @@ export const LeaveStatisticsModule: React.FC = () => {
           ))}
         </div>
 
-        <details className="leave-statistics-actions mx-3 mb-3 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:mx-4">
+        <details id="counted-leave-requests" className="leave-statistics-actions mx-3 mb-3 rounded-xl border border-slate-200 bg-white p-3 text-sm sm:mx-4">
           <summary className="cursor-pointer font-semibold text-slate-800">
             {t('ดูใบลาที่ใช้คำนวณ', 'View leave requests included in the report')} ({countedRequests.length})
           </summary>
+          {staffDetail && <button type="button" className="mt-2 underline" onClick={() => setStaffDetail(null)}>{t('แสดงทุกคน', 'Show all staff')}</button>}
           <ul className="mt-3 max-h-72 divide-y divide-slate-100 overflow-y-auto">
-            {countedRequests.map(({ request, days, estimated }) => (
+            {countedRequests.filter(({ request }) => !staffDetail || (request.userId || request.userName) === staffDetail).map(({ request, days, estimated }) => (
               <li key={request.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
                 <span className="font-medium">{request.userName} · {request.id}</span>
                 <span className="text-slate-600">
-                  {formatReportDate(request.startDate)} – {formatReportDate(request.endDate)}
+                  {t(({ approved: 'อนุมัติแล้ว', pending: 'รอดำเนินการ', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิก', in_progress: 'กำลังดำเนินการ', completed: 'เสร็จสิ้น' })[request.status], request.status)}
+                  {' · '}{formatReportDate(request.startDate)} – {formatReportDate(request.endDate)}
                   {' · '}{estimated ? t('ประมาณ', 'Approx.') + ' ' : ''}{days} {t('วันในรายงาน', 'days in report')}
                 </span>
               </li>
@@ -416,7 +427,7 @@ export const LeaveStatisticsModule: React.FC = () => {
                 <div className="min-w-0 rounded-lg bg-amber-50 px-1 py-1.5 sm:rounded-xl sm:p-2"><span className="block truncate text-amber-700">ลาอื่น ๆ</span><div className="mt-1 font-bold leading-tight"><span className="block">{item.otherCount} ครั้ง</span><span className="block">{item.otherDays} วัน</span></div></div>
               </div>
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[11px] text-slate-600 sm:mt-3 sm:gap-x-4 sm:pt-3 sm:text-xs">
-                <span>รวมสถานะที่เลือก <strong className="text-emerald-700">{item.approvedCount} ครั้ง / {item.approvedDays} วัน</strong></span>
+                <span>รวมสถานะที่เลือก <button type="button" className="font-bold text-emerald-700 underline" onClick={() => showStaffRequests(item)}>{item.approvedCount} ครั้ง / {item.approvedDays} วัน</button></span>
                 <span>ทั้งหมด <strong>{item.requestCount} รายการ</strong></span>
                 <span>รอดำเนินการ <strong className="text-amber-700">{item.pendingCount}</strong></span>
               </div>
@@ -469,7 +480,7 @@ export const LeaveStatisticsModule: React.FC = () => {
                   <td className="border border-amber-200 bg-amber-50/60 px-2 py-3 text-center">{item.sickCount}</td><td className="border border-amber-200 bg-amber-50/60 px-2 py-3 text-center">{item.sickDays}</td>
                   <td className="border border-slate-300 px-2 py-3 text-center">{item.maternityCount}</td><td className="border border-slate-300 px-2 py-3 text-center">{item.maternityDays}</td>
                   <td className="border border-amber-200 bg-amber-50/60 px-2 py-3 text-center">{item.otherCount}</td><td className="border border-amber-200 bg-amber-50/60 px-2 py-3 text-center">{item.otherDays}</td>
-                  <td className="border border-sky-200 bg-sky-50/70 px-2 py-3 text-center font-bold">{item.approvedCount}</td><td className="border border-sky-200 bg-sky-50/70 px-2 py-3 text-center font-black text-emerald-700">{item.approvedDays}</td>
+                  <td className="border border-sky-200 bg-sky-50/70 px-2 py-3 text-center font-bold"><button type="button" className="underline print:no-underline" onClick={() => showStaffRequests(item)}>{item.approvedCount}</button></td><td className="border border-sky-200 bg-sky-50/70 px-2 py-3 text-center font-black text-emerald-700"><button type="button" className="underline print:no-underline" onClick={() => showStaffRequests(item)}>{item.approvedDays}</button></td>
                 </tr>
               ))}
             </tbody>

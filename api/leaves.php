@@ -9,17 +9,32 @@ $database = require_database();
 $currentUser = require_user();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-// Additive migration for deployments that already have the leave table.
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN attachments longtext NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN academic_year varchar(10) NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN semester varchar(1) NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN secretary_ack json DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN deleted_at datetime DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN deleted_by varchar(20) DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
-$database->exec("UPDATE leave_requests SET academic_year = CASE WHEN MONTH(created_at) < 5 THEN YEAR(created_at) + 542 ELSE YEAR(created_at) + 543 END, semester = CASE WHEN MONTH(created_at) BETWEEN 5 AND 10 THEN '1' ELSE '2' END WHERE academic_year IS NULL OR semester IS NULL");
+// // Only run schema changes when this installation is missing a column.
+$columns = $database->query('SHOW COLUMNS FROM leave_requests')->fetchAll(PDO::FETCH_COLUMN);
+$definitions = [
+    'attachments' => 'longtext NULL',
+    'academic_year' => 'varchar(10) NULL',
+    'semester' => 'varchar(1) NULL',
+    'secretary_ack' => 'json DEFAULT NULL',
+    'deleted_at' => 'datetime DEFAULT NULL',
+    'deleted_by' => 'varchar(20) DEFAULT NULL',
+    'cancellation' => 'json DEFAULT NULL',
+];
+foreach ($definitions as $column => $definition) {
+    if (in_array($column, $columns, true)) continue;
+    try {
+        $database->exec("ALTER TABLE leave_requests ADD COLUMN {$column} {$definition}");
+    } catch (PDOException $error) {
+        if ((int) ($error->errorInfo[1] ?? 0) !== 1060) throw $error;
+    }
+}
 
-pending_request_install($database,'leave');
-try { $database->exec("ALTER TABLE leave_requests ADD COLUMN cancellation json DEFAULT NULL"); } catch (Throwable $ignored) { /* column already exists */ }
+// Backfill legacy records only when there are missing values.
+if ($database->query('SELECT 1 FROM leave_requests WHERE academic_year IS NULL OR semester IS NULL LIMIT 1')->fetchColumn() !== false) {
+    $database->exec("UPDATE leave_requests SET academic_year = CASE WHEN MONTH(created_at) < 5 THEN YEAR(created_at) + 542 ELSE YEAR(created_at) + 543 END, semester = CASE WHEN MONTH(created_at) BETWEEN 5 AND 10 THEN '1' ELSE '2' END WHERE academic_year IS NULL OR semester IS NULL");
+}
+
+pending_request_install($database, 'leave');
 
 $leaveApprovers = [
     'secretary_ack' => workflow_assignee('pipe-leave', 2, 'MMV14'),

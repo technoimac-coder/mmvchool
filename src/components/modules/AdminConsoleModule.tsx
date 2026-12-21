@@ -129,7 +129,11 @@ export const AdminConsoleModule: React.FC = () => {
     pipelinesConfig,
     savePipelinesConfig,
     refreshAcademicPeriod,
+    academicPeriod,
   } = useApp();
+  const [schoolSaving, setSchoolSaving] = useState(false);
+  const [archiveReminder, setArchiveReminder] = useState<{ year: string; semesters: string[] } | null>(null);
+  const [schoolArchiveProgress, setSchoolArchiveProgress] = useState('');
   const { personnelPositions, personnelDepartments, personnelWorkGroups } = getPersonnelOptions(users);
 
   const [activeTab, setActiveTab] = useState<'workflows' | 'fleet' | 'rooms' | 'users' | 'school' | 'backup' | 'logs' | 'line' | 'notifications'>('workflows');
@@ -663,12 +667,40 @@ export const AdminConsoleModule: React.FC = () => {
   }, []);
 
   const handleSaveSchoolSettings = async () => {
+    if (schoolSaving) return;
+    const previous = academicPeriod;
+    const yearChanged = previous.academicYear !== schoolSettings.year.trim();
+    const semesterChanged = previous.semester !== schoolSettings.semester;
+    setSchoolSaving(true);
     try {
       await settingsApi.save('school', schoolSettings);
+      if (yearChanged || semesterChanged) {
+        setArchiveReminder({ year: previous.academicYear, semesters: yearChanged ? ['1', '2'] : [previous.semester] });
+      }
       await refreshAcademicPeriod();
       notify('✓ บันทึกข้อมูลสถานศึกษาลงฐานข้อมูลเรียบร้อยแล้ว');
     } catch (error) {
       addToast(error instanceof ApiError ? error.message : 'ไม่สามารถบันทึกข้อมูลสถานศึกษาได้', 'error');
+    } finally {
+      setSchoolSaving(false);
+    }
+  };
+
+  const downloadPreviousSemester = async (year: string, semester: string) => {
+    if (schoolArchiveProgress) return;
+    setSchoolArchiveProgress('กำลังเตรียม ZIP');
+    try {
+      const { exportDocumentSemester } = await import('../../lib/document-semester-archive');
+      const result = await exportDocumentSemester(year, semester, setSchoolArchiveProgress);
+      if (result.failures || result.unmatched) {
+        addToast('ดาวน์โหลด ZIP แล้ว กรุณาตรวจรายการที่มีปัญหาในทะเบียน Excel', 'error');
+      } else {
+        notify(`✓ ดาวน์โหลด ZIP ภาคเรียน ${semester}/${year} แล้ว ${result.count} รายการ`);
+      }
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'ดาวน์โหลด ZIP ไม่สำเร็จ', 'error');
+    } finally {
+      setSchoolArchiveProgress('');
     }
   };
 
@@ -1558,9 +1590,26 @@ export const AdminConsoleModule: React.FC = () => {
             </div>
           </div>
 
+          {archiveReminder && (
+            <section aria-label="สำรองเอกสารวิชาการ" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              <p role="status" className="font-bold">เปลี่ยนรอบการศึกษาแล้ว กรุณาดาวน์โหลดเอกสารวิชาการที่จบงานแล้วของรอบเดิม</p>
+              <p className="mt-1 text-xs">ZIP รวม PDF ลงนาม ไฟล์แนบ และทะเบียน Excel ตามสิทธิ์ของบัญชีที่ใช้ดาวน์โหลด</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {archiveReminder.semesters.map(semester => (
+                  <button key={semester} type="button" disabled={Boolean(schoolArchiveProgress)}
+                    onClick={() => void downloadPreviousSemester(archiveReminder.year, semester)}
+                    className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold disabled:opacity-50">
+                    ดาวน์โหลด ZIP ภาคเรียน {semester}/{archiveReminder.year}
+                  </button>
+                ))}
+              </div>
+              {schoolArchiveProgress && <p role="status" className="mt-2 text-xs">{schoolArchiveProgress}</p>}
+            </section>
+          )}
           <div className="pt-4 border-t border-slate-100 flex justify-end">
             <button
               onClick={() => void handleSaveSchoolSettings()}
+              disabled={schoolSaving}
               className="px-6 py-2.5 rounded-xl bg-[#0b1f3a] text-white font-extrabold text-xs shadow-md hover:bg-[#153e70] flex items-center gap-2 cursor-pointer"
             >
               <Save className="w-4 h-4" />

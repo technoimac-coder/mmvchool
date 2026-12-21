@@ -207,20 +207,27 @@ function workflow_notify(PDO $db, array $userIds, string $title, string $message
     line_notify_linked_users($db, $userIds, $title, $lineFields ?: ['รายละเอียด' => $message]);
     return [];
 }
-function workflow_get(PDO $db, string $id, bool $lock = false): array
+function workflow_get(PDO $db, string $id, bool $lock = false, bool $archive = false): array
 {
     $query = $db->prepare('SELECT * FROM document_workflows WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''));
     $query->execute([$id]);
     $row = $query->fetch();
     if (!$row) api_error('ไม่พบเอกสาร', 404, 'not_found');
     $item = workflow_row($row);
-    if (!workflow_allowed($item)) api_error('คุณไม่มีสิทธิ์เข้าถึงเอกสารนี้', 403, 'forbidden');
+    if ($archive) {
+        require_roles('admin');
+        if ($item['status'] !== 'completed' || str_starts_with($item['id'], 'EO-')) {
+            api_error('ส่งออกได้เฉพาะเอกสารออนไลน์ที่จบงานแล้ว', 403, 'archive_forbidden');
+        }
+    } elseif (!workflow_allowed($item)) api_error('คุณไม่มีสิทธิ์เข้าถึงเอกสารนี้', 403, 'forbidden');
     try { workflow_assert_live($item); }
     catch (WorkflowRevisionError $exception) { api_error($exception->getMessage(), $exception->httpStatus, $exception->errorCode); }
     return $item;
 }
 if (defined('MMV_WORKFLOW_LIBRARY_ONLY')) return;
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    $archive = ($_GET['scope'] ?? '') === 'academic_backup';
+    if ($archive) require_roles('admin');
     if (($_GET['trash'] ?? '') === '1') api_error('เอกสารที่ลบไม่สามารถนำกลับคืนได้ กรุณาส่งเอกสารใหม่', 410, 'document_restore_disabled');
     if (isset($_GET['history'])) {
         $item = workflow_get($db, (string) $_GET['history']);
@@ -240,15 +247,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         api_respond(['status' => 'success', 'data' => $history]);
     }
     if (isset($_GET['download'])) {
-        $row = workflow_get($db, (string) $_GET['download']);
+        $row = workflow_get($db, (string) $_GET['download'], false, $archive);
         $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $row['createdBy']);
-        $query = $db->prepare('SELECT stored_name FROM document_workflows WHERE id = ?');
-        $query->execute([$row['id']]);
+        $query = $db->prepare('SELECT stored_name FROM document_workflows WHERE id = ?'
+            . ($archive ? " AND status = 'completed' AND deleted_at IS NULL AND COALESCE(file_version, 1) = ?" : ''));
+        $query->execute($archive ? [$row['id'], $row['fileVersion']] : [$row['id']]);
         $stored = (string) $query->fetchColumn();
         if (isset($_GET['version'])) {
             $version = filter_var($_GET['version'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             if ($version === false) api_error('รุ่นเอกสารไม่ถูกต้อง', 422, 'invalid_version');
             if ($version !== $row['fileVersion']) {
+                if ($archive) api_error('ฉบับเอกสารเปลี่ยนระหว่างสำรอง กรุณาลองใหม่', 409, 'archive_version_changed');
                 $query = $db->prepare('SELECT stored_name,file_name FROM document_workflow_revisions WHERE workflow_id=? AND version=?');
                 $query->execute([$row['id'], $version]);
                 $revision = $query->fetch(PDO::FETCH_ASSOC);
@@ -301,7 +310,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
         fclose($stream);
         exit;
     }
-    if (isset($_GET['id'])) api_respond(['status' => 'success', 'data' => workflow_get($db, (string) $_GET['id'])]);
+    if (isset($_GET['id'])) api_respond(['status' => 'success', 'data' => workflow_get($db, (string) $_GET['id'], false, $archive)]);
+    if ($archive) {
+        $query = $db->prepare("SELECT * FROM document_workflows WHERE deleted_at IS NULL AND status = 'completed' AND id NOT LIKE ? ORDER BY created_at DESC");
+        $query->execute(['EO-%']);
+        $summaries = [];
+        while ($row = $query->fetch()) $summaries[] = workflow_summary(workflow_row($row));
+        api_respond(['status' => 'success', 'data' => $summaries]);
+    }
     // Each work area requests only its own records. Signing still shares the
     // same engine and permission checks for individual documents.
     $isEoffice = ($_GET['source'] ?? '') === 'eoffice';

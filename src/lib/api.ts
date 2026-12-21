@@ -176,13 +176,14 @@ export const documentWorkflowsApi = {
     const result = await request<{ status: 'success'; data: DocumentWorkflow }>('/api/document_workflows.php', { method: 'POST', body: form });
     return result.data;
   },
-  async list(source?: 'eoffice' | 'personal'): Promise<DocumentWorkflow[]> {
-    const query = source === 'eoffice' ? '?source=eoffice' : source === 'personal' ? '?scope=personal' : '';
+  async list(source?: 'eoffice' | 'personal' | 'academic_backup'): Promise<DocumentWorkflow[]> {
+    const query = source === 'eoffice' ? '?source=eoffice' : source ? `?scope=${source}` : '';
     const result = await request<{ status: 'success'; data: DocumentWorkflow[] }>(`/api/document_workflows.php${query}`, { cache: 'no-store' });
     return result.data;
   },
-  async get(id: string): Promise<DocumentWorkflow> {
-    const result = await request<{ status: 'success'; data: DocumentWorkflow }>(`/api/document_workflows.php?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+  async get(id: string, academicBackup = false): Promise<DocumentWorkflow> {
+    const scope = academicBackup ? '&scope=academic_backup' : '';
+    const result = await request<{ status: 'success'; data: DocumentWorkflow }>(`/api/document_workflows.php?id=${encodeURIComponent(id)}${scope}`, { cache: 'no-store' });
     return result.data;
   },
   async create(title: string, topic: DocumentWorkflowTopic, description: string, signerIds: string[], file: File, academicYear = '', semester = '', clientRequestId = '', batchId = '', batchOrder = 0): Promise<DocumentWorkflow> {

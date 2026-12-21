@@ -6,9 +6,9 @@ function archiveName(value: string) {
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().replace(/[. ]+$/, '').slice(0, 100) || '_';
 }
 
-export async function exportDocumentSemester(year: string, semester: string, onProgress: (message: string) => void) {
+export async function exportDocumentSemester(year: string, semester: string, onProgress: (message: string) => void, academicBackup = false) {
   const [{ default: JSZip }, { Workbook }, pdfjs, items] = await Promise.all([
-    import('jszip'), import('exceljs'), import('pdfjs-dist'), documentWorkflowsApi.list(),
+    import('jszip'), import('exceljs'), import('pdfjs-dist'), documentWorkflowsApi.list(academicBackup ? 'academic_backup' : undefined),
   ]);
   const documents = items.filter(item => item.status === 'completed' && !item.deletedAt
     && item.academicYear === year && item.semester === semester);
@@ -29,7 +29,7 @@ export async function exportDocumentSemester(year: string, semester: string, onP
     onProgress(`กำลังจัดเตรียมเอกสาร ${++processed}/${documents.length}`);
     const row = [summary.id, summary.title, summary.createdByName, summary.createdBy, year, semester, summary.createdAt, summary.batchId || ''];
     try {
-      const item = await documentWorkflowsApi.get(summary.id);
+      const item = await documentWorkflowsApi.get(summary.id, academicBackup);
       if (item.status !== 'completed' || item.academicYear !== year || item.semester !== semester) {
         throw new Error('สถานะหรือภาคเรียนเปลี่ยนระหว่างส่งออก');
       }
@@ -45,6 +45,7 @@ export async function exportDocumentSemester(year: string, semester: string, onP
       if (!hasSignatures && item.signers.length) throw new Error('ไม่พบข้อมูลการลงนาม');
 
       fileUrl.searchParams.set('version', String(item.fileVersion ?? 1));
+      if (academicBackup) fileUrl.searchParams.set('scope', 'academic_backup');
       const response = await fetch(fileUrl, { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) throw new Error(`ดาวน์โหลดต้นฉบับไม่สำเร็จ (HTTP ${response.status})`);
       const original = await response.arrayBuffer();

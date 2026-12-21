@@ -674,7 +674,7 @@ export const AdminConsoleModule: React.FC = () => {
     setSchoolSaving(true);
     try {
       await settingsApi.save('school', schoolSettings);
-      if (yearChanged || semesterChanged) {
+      if (currentUser.role === 'admin' && (yearChanged || semesterChanged)) {
         setArchiveReminder({ year: previous.academicYear, semesters: yearChanged ? ['1', '2'] : [previous.semester] });
       }
       await refreshAcademicPeriod();
@@ -691,7 +691,7 @@ export const AdminConsoleModule: React.FC = () => {
     setSchoolArchiveProgress('กำลังเตรียม ZIP');
     try {
       const { exportDocumentSemester } = await import('../../lib/document-semester-archive');
-      const result = await exportDocumentSemester(year, semester, setSchoolArchiveProgress);
+      const result = await exportDocumentSemester(year, semester, setSchoolArchiveProgress, true);
       if (result.failures || result.unmatched) {
         addToast('ดาวน์โหลด ZIP แล้ว กรุณาตรวจรายการที่มีปัญหาในทะเบียน Excel', 'error');
       } else {
@@ -1593,7 +1593,7 @@ export const AdminConsoleModule: React.FC = () => {
           {archiveReminder && (
             <section aria-label="สำรองเอกสารวิชาการ" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
               <p role="status" className="font-bold">เปลี่ยนรอบการศึกษาแล้ว กรุณาดาวน์โหลดเอกสารวิชาการที่จบงานแล้วของรอบเดิม</p>
-              <p className="mt-1 text-xs">ZIP รวม PDF ลงนาม ไฟล์แนบ และทะเบียน Excel ตามสิทธิ์ของบัญชีที่ใช้ดาวน์โหลด</p>
+              <p className="mt-1 text-xs">ZIP รวม PDF ลงนาม ไฟล์แนบ และทะเบียน Excel ของบุคลากรทุกคนในภาคเรียนที่เลือก</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {archiveReminder.semesters.map(semester => (
                   <button key={semester} type="button" disabled={Boolean(schoolArchiveProgress)}

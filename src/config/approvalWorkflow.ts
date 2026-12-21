@@ -170,15 +170,15 @@ export const LEAVE_APPROVAL_STAGE_DETAILS = {
     rejectionStage: 'deputy' as const,
     title: 'พิจารณาและให้ความเห็น',
     commentLabel: 'ความเห็นประกอบการพิจารณา',
-    placeholder: 'เช่น เห็นควรอนุมัติ',
+    placeholder: 'เช่น เห็นควรอนุญาต',
     approveLabel: 'ลงนามเห็นชอบและส่งต่อ',
   },
   director_approval: {
     rejectionStage: 'director' as const,
-    title: 'พิจารณาอนุมัติขั้นสุดท้าย',
+    title: 'พิจารณาอนุญาตให้ลา',
     commentLabel: 'คำสั่งการ',
-    placeholder: 'เช่น อนุมัติตามเสนอ',
-    approveLabel: 'ลงนามและอนุมัติ',
+    placeholder: 'เช่น อนุญาตตามเสนอ',
+    approveLabel: 'ลงนามอนุญาต',
   },
 };
 

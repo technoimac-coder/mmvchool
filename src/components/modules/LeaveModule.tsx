@@ -1120,7 +1120,7 @@ export const LeaveModule: React.FC = () => {
                   <div className="font-semibold text-slate-800">3. ผู้อำนวยการโรงเรียนมกุฎเมืองราชวิทยาลัย</div>
                   {selectedRequest.directorApproval ? (
                     <div className="text-emerald-700 font-medium mt-1">
-                      ✓ คำสั่งการ: {selectedRequest.directorApproval.status === 'approved' ? 'อนุมัติ' : 'ไม่อนุมัติ'} โดย {selectedRequest.directorApproval.approvedBy} ({selectedRequest.directorApproval.date})
+                      ✓ คำสั่งการ: {selectedRequest.directorApproval.status === 'approved' ? 'อนุญาต' : 'ไม่อนุญาต'} โดย {selectedRequest.directorApproval.approvedBy} ({selectedRequest.directorApproval.date})
                     </div>
                   ) : (
                     <div className="text-amber-600 mt-1">⏳ รอผู้อำนวยการลงนามคำสั่ง</div>
@@ -1201,12 +1201,12 @@ export const LeaveModule: React.FC = () => {
                       }}
                       className="px-4 py-2 rounded-xl bg-rose-100 text-rose-800 font-semibold hover:bg-rose-200 transition-colors"
                     >
-                      ไม่อนุมัติ
+                      {activeApprovalStage === 'director_approval' ? 'ไม่อนุญาต' : 'ไม่อนุมัติ'}
                     </button>
                     <button
                       onClick={async () => {
                         if (activeApprovalStage !== 'secretary_ack' && !approverSignature) {
-                          alert('กรุณาลงลายมือชื่อก่อนอนุมัติ');
+                          alert('กรุณาลงลายมือชื่อก่อนบันทึกผลการพิจารณา');
                           setShowApproverSigModal(true);
                           return;
                         }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-const source=readFileSync(new URL('../src/components/DocumentSigningViewer.tsx',import.meta.url),'utf8');
+const source=readFileSync(new URL('../src/lib/signed-document-pdf.ts',import.meta.url),'utf8');
 function load(name,next){
  const code=source.slice(source.indexOf(`function ${name}(`),source.indexOf(`function ${next}(`));
  const context=vm.createContext({TextEncoder,Uint8Array,Date});

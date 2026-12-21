@@ -10,7 +10,7 @@ const end = source.indexOf('  const personalItems =', start);
 assert.ok(start >= 0 && end > start);
 function setup(list) {
   const state = { selected: null, items: null, toasts: [], loading: [] };
-  const context = vm.createContext({ openingId: null, documentWorkflowsApi: { list }, setOpeningId: value => state.loading.push(value), setItems: value => { state.items = value; }, setSelected: value => { state.selected = value; }, addToast: (...args) => state.toasts.push(args), exports: {} });
+  const context = vm.createContext({ openingId: null, canExportArchive: false, documentWorkflowsApi: { list, get: async () => (await list('personal'))[0] }, setOpeningId: value => state.loading.push(value), setItems: value => { state.items = value; }, setSelected: value => { state.selected = value; }, addToast: (...args) => state.toasts.push(args), exports: {} });
   vm.runInContext(ts.transpile(`${source.slice(start, end)}\nexports.open = openCurrentDocument;`, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), context);
   return { state, open: context.exports.open };
 }

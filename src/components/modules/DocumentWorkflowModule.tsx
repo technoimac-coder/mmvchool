@@ -95,20 +95,40 @@ export const DocumentWorkflowModule: React.FC = () => {
   const [documentSearch, setDocumentSearch] = useState('');
   const [documentView, setDocumentView] = useState<DocumentView>('all');
   const [topicFilter, setTopicFilter] = useState<DocumentTopicFilter>('all');
+  const [archiveProgress, setArchiveProgress] = useState('');
+  const canExportArchive = ['admin', 'academic_affairs', 'director', 'deputy_personnel', 'deputy_budget', 'deputy_general'].includes(currentUser.role);
   const { academicYear: selectedAcademicYear, semester: selectedSemester, setAcademicYear: setFilterAcademicYear, setSemester: setFilterSemester } = useAcademicPeriodSelection(academicPeriod);
+
+  const exportSemester = async () => {
+    if (!canExportArchive || archiveProgress || selectedAcademicYear === 'all' || selectedSemester === 'all') return;
+    setArchiveProgress('กำลังโหลดทะเบียนเอกสาร');
+    try {
+      const { exportDocumentSemester } = await import('../../lib/document-semester-archive');
+      const result = await exportDocumentSemester(selectedAcademicYear, selectedSemester, setArchiveProgress);
+      if (result.failures || result.unmatched) {
+        addToast(`ดาวน์โหลด ZIP แล้ว พบไฟล์ที่ส่งออกไม่สำเร็จ ${result.failures} รายการ และภาคเรียนไม่ครบ ${result.unmatched} รายการ กรุณาตรวจทะเบียน Excel`, 'error');
+      } else {
+        addToast(`ดาวน์โหลด ZIP สำเร็จ ${result.count} รายการ กรุณาตรวจไฟล์และทะเบียน Excel`, 'success');
+      }
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'ส่งออกเอกสารไม่สำเร็จ', 'error');
+    } finally {
+      setArchiveProgress('');
+    }
+  };
 
   useEffect(() => {
     let active = true;
-    void documentWorkflowsApi.list('personal').then(data => {
+    void documentWorkflowsApi.list(canExportArchive ? undefined : 'personal').then(data => {
       if (active) setItems(data);
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [currentUser.id]);
+  }, [currentUser.id, canExportArchive]);
   const openCurrentDocument = async (item: DocumentWorkflow) => {
     if (openingId) return;
     setOpeningId(item.id);
     try {
-      const [latest, current] = await Promise.all([documentWorkflowsApi.list('personal'), documentWorkflowsApi.get(item.id)]);
+      const [latest, current] = await Promise.all([documentWorkflowsApi.list(canExportArchive ? undefined : 'personal'), documentWorkflowsApi.get(item.id)]);
       setItems(latest);
       setSelected(current);
     } catch {
@@ -121,8 +141,8 @@ export const DocumentWorkflowModule: React.FC = () => {
     || item.signers.some(signer => signer.userId === currentUser.id))), [items, currentUser.id]);
   const academicYears = useMemo(() => Array.from(new Set([
     academicPeriod.academicYear,
-    ...personalItems.map(item => item.academicYear).filter((year): year is string => Boolean(year)),
-  ])).sort((left, right) => right.localeCompare(left)), [personalItems, academicPeriod.academicYear]);
+    ...(canExportArchive ? items : personalItems).map(item => item.academicYear).filter((year): year is string => Boolean(year)),
+  ])).sort((left, right) => right.localeCompare(left)), [canExportArchive, items, personalItems, academicPeriod.academicYear]);
   const periodItems = useMemo(() => personalItems.filter(item => {
     const itemYear = item.academicYear || academicPeriod.academicYear;
     const itemSemester = item.semester || academicPeriod.semester;
@@ -196,6 +216,12 @@ export const DocumentWorkflowModule: React.FC = () => {
           </select>
         </div>
       </div>
+      {canExportArchive && <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={exportSemester} disabled={Boolean(archiveProgress) || selectedAcademicYear === 'all' || selectedSemester === 'all'} className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 disabled:opacity-50">
+          ส่งออก ZIP เอกสารที่จบงานแล้ว
+        </button>
+        <span className="text-xs text-slate-600" role="status">{archiveProgress || 'เลือกปีการศึกษาและภาคเรียนเพื่อส่งออกเอกสารที่คุณมีสิทธิ์เข้าถึง'}</span>
+      </div>}
       <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
         <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-2">
           <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="หมวดหมู่เอกสารลงนาม">

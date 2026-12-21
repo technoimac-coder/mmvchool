@@ -141,16 +141,14 @@ test('the actual download renderer preserves original pages and exports Thai rec
         { text: '(นางสาวมณฑาทิพย์ เสาวคนธ์)\nผู้อำนวยการ โรงเรียนมกุฎเมืองราชวิทยาลัย\n๒๖ ตุลาคม ๒๕๖๙', placement: { ...placement, x: .48, y: .68, width: .42, fontSize: 14, textAlign: 'center' } },
       ] }],
   };
-  const viewer = readFileSync(new URL('../src/components/DocumentSigningViewer.tsx', import.meta.url), 'utf8');
-  const functions = viewer.slice(viewer.indexOf('function paintReceipt('), viewer.indexOf('function PdfPage('));
-  const download = viewer.slice(viewer.indexOf('  const downloadSignedPdf ='), viewer.indexOf('  const downloadDocument ='));
+  const renderer = readFileSync(new URL('../src/lib/signed-document-pdf.ts', import.meta.url), 'utf8');
   const rendererContext = vm.createContext({ exports: {}, pdf, item, isEoffice: true, Image, Uint8Array,
     atob: value => Buffer.from(value, 'base64').toString('binary'),
-    require: name => name === '../lib/document-pdf-export' ? { overlayOriginalPdf } : require(name),
+    require: name => name === './document-pdf-export' ? { overlayOriginalPdf } : require(name),
     document: { fonts: { load: async () => [] }, createElement: () => createCanvas(1, 1) },
   });
-  vm.runInContext(ts.transpile(`${functions}\n${download}\nexports.download = downloadSignedPdf;`, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), rendererContext);
-  const output = await rendererContext.exports.download();
+  vm.runInContext(ts.transpile(renderer, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), rendererContext);
+  const output = await rendererContext.exports.renderSignedDocument(pdf, { ...item, id: 'EO-test' });
   const signed = await readPdf(output);
   for (let index = 1; index <= 2; index += 1) {
     const page = await signed.getPage(index);

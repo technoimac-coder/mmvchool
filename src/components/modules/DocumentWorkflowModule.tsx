@@ -96,6 +96,8 @@ export const DocumentWorkflowModule: React.FC = () => {
   const [documentView, setDocumentView] = useState<DocumentView>('all');
   const [topicFilter, setTopicFilter] = useState<DocumentTopicFilter>('all');
   const [archiveProgress, setArchiveProgress] = useState('');
+  const [backupYears, setBackupYears] = useState<string[]>([]);
+  const canBackUpAllStaff = currentUser.role === 'admin';
   const canExportArchive = ['admin', 'academic_affairs', 'director', 'deputy_personnel', 'deputy_budget', 'deputy_general'].includes(currentUser.role);
   const { academicYear: selectedAcademicYear, semester: selectedSemester, setAcademicYear: setFilterAcademicYear, setSemester: setFilterSemester } = useAcademicPeriodSelection(academicPeriod);
 
@@ -104,7 +106,7 @@ export const DocumentWorkflowModule: React.FC = () => {
     setArchiveProgress('กำลังโหลดทะเบียนเอกสาร');
     try {
       const { exportDocumentSemester } = await import('../../lib/document-semester-archive');
-      const result = await exportDocumentSemester(selectedAcademicYear, selectedSemester, setArchiveProgress);
+      const result = await exportDocumentSemester(selectedAcademicYear, selectedSemester, setArchiveProgress, canBackUpAllStaff);
       if (result.failures || result.unmatched) {
         addToast(`ดาวน์โหลด ZIP แล้ว พบไฟล์ที่ส่งออกไม่สำเร็จ ${result.failures} รายการ และภาคเรียนไม่ครบ ${result.unmatched} รายการ กรุณาตรวจทะเบียน Excel`, 'error');
       } else {
@@ -124,6 +126,14 @@ export const DocumentWorkflowModule: React.FC = () => {
     }).catch(() => undefined);
     return () => { active = false; };
   }, [currentUser.id, canExportArchive]);
+  useEffect(() => {
+    if (!canBackUpAllStaff) return;
+    let active = true;
+    void documentWorkflowsApi.list('academic_backup').then(documents => {
+      if (active) setBackupYears(documents.flatMap(item => item.academicYear ? [item.academicYear] : []));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [currentUser.id, canBackUpAllStaff]);
   const openCurrentDocument = async (item: DocumentWorkflow) => {
     if (openingId) return;
     setOpeningId(item.id);
@@ -141,8 +151,9 @@ export const DocumentWorkflowModule: React.FC = () => {
     || item.signers.some(signer => signer.userId === currentUser.id))), [items, currentUser.id]);
   const academicYears = useMemo(() => Array.from(new Set([
     academicPeriod.academicYear,
+    ...(canBackUpAllStaff ? backupYears : []),
     ...(canExportArchive ? items : personalItems).map(item => item.academicYear).filter((year): year is string => Boolean(year)),
-  ])).sort((left, right) => right.localeCompare(left)), [canExportArchive, items, personalItems, academicPeriod.academicYear]);
+  ])).sort((left, right) => right.localeCompare(left)), [canExportArchive, canBackUpAllStaff, backupYears, items, personalItems, academicPeriod.academicYear]);
   const periodItems = useMemo(() => personalItems.filter(item => {
     const itemYear = item.academicYear || academicPeriod.academicYear;
     const itemSemester = item.semester || academicPeriod.semester;
@@ -218,9 +229,11 @@ export const DocumentWorkflowModule: React.FC = () => {
       </div>
       {canExportArchive && <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={exportSemester} disabled={Boolean(archiveProgress) || selectedAcademicYear === 'all' || selectedSemester === 'all'} className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 disabled:opacity-50">
-          ส่งออก ZIP เอกสารที่จบงานแล้ว
+          {canBackUpAllStaff ? 'ดาวน์โหลด ZIP เอกสารจบงานของทุกคน' : 'ส่งออก ZIP เอกสารที่จบงานแล้ว'}
         </button>
-        <span className="text-xs text-slate-600" role="status">{archiveProgress || 'เลือกปีการศึกษาและภาคเรียนเพื่อส่งออกเอกสารที่คุณมีสิทธิ์เข้าถึง'}</span>
+        <span className="text-xs text-slate-600" role="status">{archiveProgress || (canBackUpAllStaff
+          ? 'เลือกปีการศึกษาและภาคเรียนเพื่อสำรองเอกสารจบงานของบุคลากรทุกคน'
+          : 'เลือกปีการศึกษาและภาคเรียนเพื่อส่งออกเอกสารที่คุณมีสิทธิ์เข้าถึง')}</span>
       </div>}
       <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
         <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-2">

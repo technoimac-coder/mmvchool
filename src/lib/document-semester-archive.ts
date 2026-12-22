@@ -1,9 +1,21 @@
-import { documentWorkflowsApi } from './api';
+import { ApiError, documentWorkflowsApi } from './api';
 import { saveDocumentBlob } from './document-reader';
 import { renderSignedDocument } from './signed-document-pdf';
 
 function archiveName(value: string) {
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().replace(/[. ]+$/, '').slice(0, 100) || '_';
+}
+
+async function retryArchiveRead<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const temporary = error instanceof TypeError || (error instanceof ApiError && [408, 429, 500, 502, 503, 504].includes(error.status));
+      if (!temporary || attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+    }
+  }
 }
 
 export async function exportDocumentSemester(year: string, semester: string, onProgress: (message: string) => void, academicBackup = false, reportOnly = false) {
@@ -24,12 +36,12 @@ export async function exportDocumentSemester(year: string, semester: string, onP
   sheet.autoFilter = { from: 'A1', to: 'K1' };
 
   let processed = 0;
-  let failures = 0;
+  const failedDocuments: { id: string; title: string; reason: string }[] = [];
   for (const summary of documents) {
     onProgress(`กำลังจัดเตรียมเอกสาร ${++processed}/${documents.length}`);
     const row = [summary.id, summary.title, summary.createdByName, summary.createdBy, year, semester, summary.createdAt, summary.batchId || ''];
     try {
-      const item = await documentWorkflowsApi.get(summary.id, academicBackup);
+      const item = await retryArchiveRead(() => documentWorkflowsApi.get(summary.id, academicBackup));
       if (item.status !== 'completed' || item.academicYear !== year || item.semester !== semester) {
         throw new Error('สถานะหรือภาคเรียนเปลี่ยนระหว่างส่งออก');
       }
@@ -46,9 +58,14 @@ export async function exportDocumentSemester(year: string, semester: string, onP
 
       fileUrl.searchParams.set('version', String(item.fileVersion ?? 1));
       if (academicBackup) fileUrl.searchParams.set('scope', 'academic_backup');
-      const response = await fetch(fileUrl, { credentials: 'same-origin', cache: 'no-store' });
-      if (!response.ok) throw new Error(`ดาวน์โหลดต้นฉบับไม่สำเร็จ (HTTP ${response.status})`);
-      const original = await response.arrayBuffer();
+      const original = await retryArchiveRead(async () => {
+        const response = await fetch(fileUrl, { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) {
+          const detail = await response.json().catch(() => null);
+          throw new ApiError(detail?.message || `ดาวน์โหลดต้นฉบับไม่สำเร็จ (HTTP ${response.status})`, response.status);
+        }
+        return response.arrayBuffer();
+      });
       const task = pdfjs.getDocument({ data: original.slice(0), isEvalSupported: false, cMapUrl: '/cmaps/', cMapPacked: true, standardFontDataUrl: '/standard_fonts/', wasmUrl: '/wasm/' });
       try {
         const pdf = await task.promise;
@@ -65,8 +82,9 @@ export async function exportDocumentSemester(year: string, semester: string, onP
         await task.destroy();
       }
     } catch (error) {
-      failures++;
-      sheet.addRow([...row, '', '', error instanceof Error ? error.message : 'ส่งออกไม่สำเร็จ']);
+      const reason = error instanceof Error ? error.message : 'ส่งออกไม่สำเร็จ';
+      failedDocuments.push({ id: summary.id, title: summary.title, reason });
+      sheet.addRow([...row, '', '', reason]);
     }
   }
   const unmatched = items.filter(item => item.status === 'completed' && !item.deletedAt
@@ -76,15 +94,16 @@ export async function exportDocumentSemester(year: string, semester: string, onP
     review.addRow(['รหัสเอกสาร', 'ชื่อเรื่อง', 'ชื่อผู้ส่ง', 'ปีการศึกษา', 'ภาคเรียน', 'หมายเหตุ']).font = { bold: true };
     for (const item of unmatched) review.addRow([item.id, item.title, item.createdByName, item.academicYear, item.semester, 'ตรวจรอบจัดเก็บก่อนส่งออก']);
   }
+  const failures = failedDocuments.length;
   const suffix = failures || unmatched.length ? '-รอตรวจสอบ' : '';
   onProgress(reportOnly ? 'กำลังสร้างทะเบียน Excel' : 'กำลังสร้างทะเบียน Excel และ ZIP');
   const register = await workbook.xlsx.writeBuffer();
-  if (reportOnly) {
-    saveDocumentBlob(new Blob([register], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `ทะเบียนเอกสาร-${year}-เทอม${semester}${suffix}.xlsx`);
-  } else {
+  const registerBlob = new Blob([register], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const registerName = `ทะเบียนเอกสาร-${year}-เทอม${semester}${suffix}.xlsx`;
+  if (!reportOnly) {
     zip.file('ทะเบียนเอกสาร.xlsx', register);
     const archive = await zip.generateAsync({ type: 'blob' });
     saveDocumentBlob(archive, `เอกสารลงนาม-${year}-เทอม${semester}${suffix}.zip`);
   }
-  return { count: documents.length, failures, unmatched: unmatched.length };
+  return { count: documents.length, failures, unmatched: unmatched.length, failedDocuments, registerBlob, registerName };
 }

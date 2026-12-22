@@ -8,6 +8,8 @@ import Image from 'next/image';
 import { useApp } from '../../context/AppContext';
 import { User, UserAssignment, Vehicle, MeetingRoom } from '../../types';
 import { adminApi, ApiError, diagnosticsApi, settingsApi, SchoolSettings, SystemDiagnostics } from '../../lib/api';
+import { saveDocumentBlob } from '../../lib/document-reader';
+import type { exportDocumentSemester as exportSemesterArchive } from '../../lib/document-semester-archive';
 import { SearchableTeacherSelect } from '../SearchableTeacherSelect';
 import { LineDeliveryPanel } from '../LineDeliveryPanel';
 import {
@@ -134,6 +136,7 @@ export const AdminConsoleModule: React.FC = () => {
   const [schoolSaving, setSchoolSaving] = useState(false);
   const [archiveReminder, setArchiveReminder] = useState<{ year: string; semesters: string[] } | null>(null);
   const [schoolArchiveProgress, setSchoolArchiveProgress] = useState('');
+  const [archiveResult, setArchiveResult] = useState<Awaited<ReturnType<typeof exportSemesterArchive>> | null>(null);
   const [archiveYear, setArchiveYear] = useState('');
   const [archiveSemester, setArchiveSemester] = useState('');
   const { personnelPositions, personnelDepartments, personnelWorkGroups } = getPersonnelOptions(users);
@@ -690,14 +693,16 @@ export const AdminConsoleModule: React.FC = () => {
 
   const downloadPreviousSemester = async (year: string, semester: string, reportOnly = false) => {
     if (schoolArchiveProgress) return;
+    setArchiveResult(null);
     setSchoolArchiveProgress(reportOnly ? 'กำลังตรวจเอกสารเพื่อจัดทำทะเบียน Excel' : 'กำลังเตรียม ZIP');
     try {
       const { exportDocumentSemester } = await import('../../lib/document-semester-archive');
       const result = await exportDocumentSemester(year, semester, setSchoolArchiveProgress, true, reportOnly);
+      setArchiveResult(result);
       if (result.failures || result.unmatched) {
         addToast(`พบเอกสารที่ส่งออกไม่สำเร็จ ${result.failures} รายการ และภาคเรียนไม่ครบ ${result.unmatched} รายการ กรุณาตรวจทะเบียน Excel`, 'error');
       } else {
-        notify(`✓ ดาวน์โหลด ${reportOnly ? 'ทะเบียน Excel' : 'ZIP'} ภาคเรียน ${semester}/${year} แล้ว ${result.count} รายการ`);
+        notify(reportOnly ? `✓ ทะเบียน Excel พร้อมให้บันทึกแล้ว ${result.count} รายการ` : `✓ ดาวน์โหลด ZIP ภาคเรียน ${semester}/${year} แล้ว ${result.count} รายการ`);
       }
     } catch (error) {
       addToast(error instanceof Error ? error.message : 'ดาวน์โหลดไม่สำเร็จ', 'error');
@@ -1619,10 +1624,21 @@ export const AdminConsoleModule: React.FC = () => {
                 <button type="button" disabled={Boolean(schoolArchiveProgress) || !/^\d{4}$/.test(archiveYear || academicPeriod.academicYear)}
                   onClick={() => void downloadPreviousSemester(archiveYear || academicPeriod.academicYear, archiveSemester || academicPeriod.semester, true)}
                   className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700 disabled:opacity-50">
-                  ดาวน์โหลดทะเบียน Excel
+                  ตรวจและจัดทำทะเบียน Excel
                 </button>
               </div>
               {schoolArchiveProgress && <p role="status" className="text-xs">{schoolArchiveProgress}</p>}
+              {archiveResult && (
+                <div className="space-y-2">
+                  <button type="button" onClick={() => saveDocumentBlob(archiveResult.registerBlob, archiveResult.registerName)}
+                    className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700">
+                    บันทึกทะเบียน Excel
+                  </button>
+                  {archiveResult.failedDocuments.length > 0 && <ul className="list-disc space-y-1 pl-5 text-xs text-rose-800">
+                    {archiveResult.failedDocuments.map(item => <li key={item.id}>{item.title} ({item.id}) · {item.reason}</li>)}
+                  </ul>}
+                </div>
+              )}
             </section>
           )}
           {currentUser.role === 'admin' && archiveReminder && (

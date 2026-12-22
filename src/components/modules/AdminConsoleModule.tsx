@@ -134,6 +134,8 @@ export const AdminConsoleModule: React.FC = () => {
   const [schoolSaving, setSchoolSaving] = useState(false);
   const [archiveReminder, setArchiveReminder] = useState<{ year: string; semesters: string[] } | null>(null);
   const [schoolArchiveProgress, setSchoolArchiveProgress] = useState('');
+  const [archiveYear, setArchiveYear] = useState('');
+  const [archiveSemester, setArchiveSemester] = useState('');
   const { personnelPositions, personnelDepartments, personnelWorkGroups } = getPersonnelOptions(users);
 
   const [activeTab, setActiveTab] = useState<'workflows' | 'fleet' | 'rooms' | 'users' | 'school' | 'backup' | 'logs' | 'line' | 'notifications'>('workflows');
@@ -1590,7 +1592,35 @@ export const AdminConsoleModule: React.FC = () => {
             </div>
           </div>
 
-          {archiveReminder && (
+          {currentUser.role === 'admin' && (
+            <section aria-label="ดาวน์โหลดเอกสารวิชาการ" className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm">
+              <p className="font-bold">ดาวน์โหลด ZIP เอกสารจบงานของทุกคน</p>
+              <p className="text-xs text-slate-600">เลือกปีและภาคเรียนของเอกสารที่จะสำรองได้โดยไม่ต้องบันทึกการตั้งค่า</p>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="grid gap-1 text-xs font-bold">
+                  ปีการศึกษาสำหรับสำรอง
+                  <input inputMode="numeric" maxLength={4} value={archiveYear || academicPeriod.academicYear}
+                    onChange={event => setArchiveYear(event.target.value)}
+                    className="w-32 rounded-lg border border-indigo-200 bg-white px-3 py-2" />
+                </label>
+                <label className="grid gap-1 text-xs font-bold">
+                  ภาคเรียนสำหรับสำรอง
+                  <select value={archiveSemester || academicPeriod.semester} onChange={event => setArchiveSemester(event.target.value)}
+                    className="rounded-lg border border-indigo-200 bg-white px-3 py-2">
+                    <option value="1">ภาคเรียนที่ 1</option>
+                    <option value="2">ภาคเรียนที่ 2</option>
+                  </select>
+                </label>
+                <button type="button" disabled={Boolean(schoolArchiveProgress) || !/^\d{4}$/.test(archiveYear || academicPeriod.academicYear)}
+                  onClick={() => void downloadPreviousSemester(archiveYear || academicPeriod.academicYear, archiveSemester || academicPeriod.semester)}
+                  className="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  ดาวน์โหลด ZIP เอกสารจบงานของทุกคน
+                </button>
+              </div>
+              {schoolArchiveProgress && <p role="status" className="text-xs">{schoolArchiveProgress}</p>}
+            </section>
+          )}
+          {currentUser.role === 'admin' && archiveReminder && (
             <section aria-label="สำรองเอกสารวิชาการ" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
               <p role="status" className="font-bold">เปลี่ยนรอบการศึกษาแล้ว กรุณาดาวน์โหลดเอกสารวิชาการที่จบงานแล้วของรอบเดิม</p>
               <p className="mt-1 text-xs">ZIP รวม PDF ลงนาม ไฟล์แนบ และทะเบียน Excel ของบุคลากรทุกคนในภาคเรียนที่เลือก</p>
@@ -1603,7 +1633,6 @@ export const AdminConsoleModule: React.FC = () => {
                   </button>
                 ))}
               </div>
-              {schoolArchiveProgress && <p role="status" className="mt-2 text-xs">{schoolArchiveProgress}</p>}
             </section>
           )}
           <div className="pt-4 border-t border-slate-100 flex justify-end">

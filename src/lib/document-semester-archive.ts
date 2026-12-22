@@ -6,7 +6,7 @@ function archiveName(value: string) {
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().replace(/[. ]+$/, '').slice(0, 100) || '_';
 }
 
-export async function exportDocumentSemester(year: string, semester: string, onProgress: (message: string) => void, academicBackup = false) {
+export async function exportDocumentSemester(year: string, semester: string, onProgress: (message: string) => void, academicBackup = false, reportOnly = false) {
   const [{ default: JSZip }, { Workbook }, pdfjs, items] = await Promise.all([
     import('jszip'), import('exceljs'), import('pdfjs-dist'), documentWorkflowsApi.list(academicBackup ? 'academic_backup' : undefined),
   ]);
@@ -56,8 +56,10 @@ export async function exportDocumentSemester(year: string, semester: string, onP
         const originalPath = `${directory}/ไฟล์แนบต้นฉบับ/${archiveName(item.fileName.replace(/\.pdf$/i, ''))}.pdf`;
         const signedPath = hasSignatures ? `${directory}/PDF ลงนามแล้ว.pdf` : '';
         const signed = hasSignatures ? await renderSignedDocument(pdf, item) : null;
-        if (signed) zip.file(signedPath, signed);
-        zip.file(originalPath, original);
+        if (!reportOnly) {
+          if (signed) zip.file(signedPath, signed);
+          zip.file(originalPath, original);
+        }
         sheet.addRow([...row, signedPath, originalPath, signed ? 'ครบ' : 'มีต้นฉบับ · รายการไม่มีผู้ลงนาม']);
       } finally {
         await task.destroy();
@@ -74,10 +76,15 @@ export async function exportDocumentSemester(year: string, semester: string, onP
     review.addRow(['รหัสเอกสาร', 'ชื่อเรื่อง', 'ชื่อผู้ส่ง', 'ปีการศึกษา', 'ภาคเรียน', 'หมายเหตุ']).font = { bold: true };
     for (const item of unmatched) review.addRow([item.id, item.title, item.createdByName, item.academicYear, item.semester, 'ตรวจรอบจัดเก็บก่อนส่งออก']);
   }
-  onProgress('กำลังสร้างทะเบียน Excel และ ZIP');
-  zip.file('ทะเบียนเอกสาร.xlsx', await workbook.xlsx.writeBuffer());
-  const archive = await zip.generateAsync({ type: 'blob' });
   const suffix = failures || unmatched.length ? '-รอตรวจสอบ' : '';
-  saveDocumentBlob(archive, `เอกสารลงนาม-${year}-เทอม${semester}${suffix}.zip`);
+  onProgress(reportOnly ? 'กำลังสร้างทะเบียน Excel' : 'กำลังสร้างทะเบียน Excel และ ZIP');
+  const register = await workbook.xlsx.writeBuffer();
+  if (reportOnly) {
+    saveDocumentBlob(new Blob([register], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `ทะเบียนเอกสาร-${year}-เทอม${semester}${suffix}.xlsx`);
+  } else {
+    zip.file('ทะเบียนเอกสาร.xlsx', register);
+    const archive = await zip.generateAsync({ type: 'blob' });
+    saveDocumentBlob(archive, `เอกสารลงนาม-${year}-เทอม${semester}${suffix}.zip`);
+  }
   return { count: documents.length, failures, unmatched: unmatched.length };
 }

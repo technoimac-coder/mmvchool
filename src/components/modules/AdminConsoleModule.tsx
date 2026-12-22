@@ -688,19 +688,19 @@ export const AdminConsoleModule: React.FC = () => {
     }
   };
 
-  const downloadPreviousSemester = async (year: string, semester: string) => {
+  const downloadPreviousSemester = async (year: string, semester: string, reportOnly = false) => {
     if (schoolArchiveProgress) return;
-    setSchoolArchiveProgress('กำลังเตรียม ZIP');
+    setSchoolArchiveProgress(reportOnly ? 'กำลังตรวจเอกสารเพื่อจัดทำทะเบียน Excel' : 'กำลังเตรียม ZIP');
     try {
       const { exportDocumentSemester } = await import('../../lib/document-semester-archive');
-      const result = await exportDocumentSemester(year, semester, setSchoolArchiveProgress, true);
+      const result = await exportDocumentSemester(year, semester, setSchoolArchiveProgress, true, reportOnly);
       if (result.failures || result.unmatched) {
-        addToast('ดาวน์โหลด ZIP แล้ว กรุณาตรวจรายการที่มีปัญหาในทะเบียน Excel', 'error');
+        addToast(`พบเอกสารที่ส่งออกไม่สำเร็จ ${result.failures} รายการ และภาคเรียนไม่ครบ ${result.unmatched} รายการ กรุณาตรวจทะเบียน Excel`, 'error');
       } else {
-        notify(`✓ ดาวน์โหลด ZIP ภาคเรียน ${semester}/${year} แล้ว ${result.count} รายการ`);
+        notify(`✓ ดาวน์โหลด ${reportOnly ? 'ทะเบียน Excel' : 'ZIP'} ภาคเรียน ${semester}/${year} แล้ว ${result.count} รายการ`);
       }
     } catch (error) {
-      addToast(error instanceof Error ? error.message : 'ดาวน์โหลด ZIP ไม่สำเร็จ', 'error');
+      addToast(error instanceof Error ? error.message : 'ดาวน์โหลดไม่สำเร็จ', 'error');
     } finally {
       setSchoolArchiveProgress('');
     }
@@ -1615,6 +1615,11 @@ export const AdminConsoleModule: React.FC = () => {
                   onClick={() => void downloadPreviousSemester(archiveYear || academicPeriod.academicYear, archiveSemester || academicPeriod.semester)}
                   className="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
                   ดาวน์โหลด ZIP เอกสารจบงานของทุกคน
+                </button>
+                <button type="button" disabled={Boolean(schoolArchiveProgress) || !/^\d{4}$/.test(archiveYear || academicPeriod.academicYear)}
+                  onClick={() => void downloadPreviousSemester(archiveYear || academicPeriod.academicYear, archiveSemester || academicPeriod.semester, true)}
+                  className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700 disabled:opacity-50">
+                  ดาวน์โหลดทะเบียน Excel
                 </button>
               </div>
               {schoolArchiveProgress && <p role="status" className="text-xs">{schoolArchiveProgress}</p>}

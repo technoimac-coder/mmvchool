@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { DocumentWorkflow, DocumentWorkflowSigner } from '../types';
-import { overlayOriginalPdf } from './document-pdf-export';
+import { overlayOriginalPdf, rebuildRenderedPdf } from './document-pdf-export';
 
 type TextAnnotation = NonNullable<DocumentWorkflowSigner['textAnnotations']>[number];
 
@@ -42,12 +42,12 @@ export async function renderSignedDocument(pdf: PDFDocumentProxy, item: Document
     await document.fonts.load('16pt "TH SarabunPSK"');
     await document.fonts.load('bold 16pt "TH SarabunPSK"');
     const signedSigners = item.signers.filter(signer => signer.status === 'signed' || signer.status === 'rejected');
-    return overlayOriginalPdf(await pdf.getData(), async pageNumber => {
+    const renderPage = async (pageNumber: number, includeOriginal = false) => {
       const page = await pdf.getPage(pageNumber);
       const signaturePlacements = (signer: DocumentWorkflowSigner) => signer.placements?.length ? signer.placements : signer.placement ? [signer.placement] : [];
       const annotationsFor = (signer: DocumentWorkflowSigner): TextAnnotation[] => signer.textAnnotations?.length ? signer.textAnnotations : signer.comment ? [{ text: signer.comment, placement: signer.textPlacement || (!signer.commentImage ? signer.commentPlacement : undefined) || (signer.placement ? { ...signer.placement, y: Math.max(0, signer.placement.y - 0.07), height: 0.06, fontSize: 16 } : { page: 0, x: 0, y: 0, width: 0, height: 0 }) }] : [];
       const hasPageMarks = (pageNumber === 1 && item.receiptStamp) || signedSigners.some(signer => signaturePlacements(signer).some(p => p.page === pageNumber) || annotationsFor(signer).some(a => a.placement.page === pageNumber) || signer.returnInkPages?.some(ink => ink.page === pageNumber) || (signer.commentImage && signer.commentPlacement?.page === pageNumber) || ((signer.checkmarks?.noted || signer.checkmarks?.approved) && signer.checkmarksPlacement?.page === pageNumber));
-      if (!hasPageMarks) return null;
+      if (!hasPageMarks && !includeOriginal) return null;
       // Render only transparent additions at up to 288 dpi. Original PDF content
       // stays untouched, so zooming/printing never downsamples its text or images.
       const physicalPage = page.getViewport({ scale: 1 });
@@ -59,6 +59,7 @@ export async function renderSignedDocument(pdf: PDFDocumentProxy, item: Document
       const context = canvas.getContext('2d');
       if (!context) throw new Error('สร้างไฟล์ PDF ไม่สำเร็จ');
       context.clearRect(0, 0, canvas.width, canvas.height);
+      if (includeOriginal) await page.render({ canvas, canvasContext: context, viewport }).promise;
       if (pageNumber === 1 && item.receiptStamp) paintReceipt(context,canvas.width,canvas.height,item.receiptStamp,physicalPage.width);
       for (const signer of signedSigners.filter(s => s.signatureData?.startsWith('data:image/png;base64,'))) {
         const signature = new Image();
@@ -105,5 +106,7 @@ export async function renderSignedDocument(pdf: PDFDocumentProxy, item: Document
       canvas.width = 0;
       canvas.height = 0;
       return { png, viewBox: physicalPage.viewBox, rotation: physicalPage.rotation };
-    });
+    };
+    return overlayOriginalPdf(await pdf.getData(), renderPage, () =>
+      rebuildRenderedPdf(pdf.numPages, pageNumber => renderPage(pageNumber, true)));
 }

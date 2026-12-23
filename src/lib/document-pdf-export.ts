@@ -11,10 +11,19 @@ export interface DocumentPageOverlay {
 export async function overlayOriginalPdf(
   original: Uint8Array,
   renderOverlay: (pageNumber: number) => Promise<DocumentPageOverlay | null>,
+  rebuild?: () => Promise<Uint8Array>,
 ): Promise<Uint8Array> {
   const document = await PDFDocument.load(original, { updateMetadata: false });
   let changed = false;
-  const pages = document.getPages();
+  let pages;
+  try {
+    pages = document.getPages();
+  } catch (error) {
+    if (rebuild && error instanceof TypeError && error.message.includes('.traverse is not a function')) {
+      return rebuild();
+    }
+    throw error;
+  }
   for (let index = 0; index < pages.length; index += 1) {
     const overlay = await renderOverlay(index + 1);
     if (!overlay) continue;
@@ -35,6 +44,24 @@ export async function overlayOriginalPdf(
     });
     changed = true;
   }
-  // Never rasterize the source or silently fall back to a lower-quality PDF.
   return changed ? document.save({ updateFieldAppearances: false }) : original;
+}
+
+export async function rebuildRenderedPdf(
+  pageCount: number,
+  renderPage: (pageNumber: number) => Promise<DocumentPageOverlay | null>,
+): Promise<Uint8Array> {
+  const document = await PDFDocument.create();
+  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+    const rendered = await renderPage(pageNumber);
+    if (!rendered) throw new Error('สร้างหน้าของ PDF ลงนามไม่สำเร็จ');
+    const [left, bottom, right, top] = rendered.viewBox;
+    const sideways = rendered.rotation % 180 !== 0;
+    const width = sideways ? top - bottom : right - left;
+    const height = sideways ? right - left : top - bottom;
+    const page = document.addPage([width, height]);
+    const image = await document.embedPng(rendered.png);
+    page.drawImage(image, { x: 0, y: 0, width, height });
+  }
+  return document.save();
 }

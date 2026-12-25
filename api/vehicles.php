@@ -8,6 +8,7 @@ require_once __DIR__ . '/vehicle-request-edit.php';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $database = require_database();
 $database->exec("ALTER TABLE vehicle_bookings ADD COLUMN IF NOT EXISTS request_version int unsigned NOT NULL DEFAULT 1, ADD COLUMN IF NOT EXISTS request_history longtext DEFAULT NULL");
+$database->exec("ALTER TABLE vehicle_bookings ADD COLUMN IF NOT EXISTS cancelled_at datetime DEFAULT NULL");
 try { $database->exec("ALTER TABLE vehicle_bookings ADD COLUMN academic_year varchar(10) NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 try { $database->exec("ALTER TABLE vehicle_bookings ADD COLUMN semester varchar(1) NULL"); } catch (Throwable $ignored) { /* column already exists */ }
 $database->exec("UPDATE vehicle_bookings SET academic_year = CASE WHEN MONTH(created_at) < 5 THEN YEAR(created_at) + 542 ELSE YEAR(created_at) + 543 END, semester = CASE WHEN MONTH(created_at) BETWEEN 5 AND 10 THEN '1' ELSE '2' END WHERE academic_year IS NULL OR semester IS NULL");
@@ -104,7 +105,8 @@ function vehicle_booking_payload(array $row): array
         'studentsList' => vehicle_json($row['students_list'] ?? null),
         'startDate' => (string) $row['start_date'], 'startTime' => substr((string) $row['start_time'], 0, 5),
         'endDate' => (string) $row['end_date'], 'endTime' => substr((string) $row['end_time'], 0, 5),
-        'bookingStage' => (string) $row['booking_stage'], 'status' => (string) $row['status'],
+        'bookingStage' => (string) $row['booking_stage'],
+        'status' => empty($row['cancelled_at']) ? (string) $row['status'] : 'cancelled',
         'createdAt' => substr((string) $row['created_at'], 0, 10),
         'academicYear' => (string) ($row['academic_year'] ?? ''), 'semester' => (string) ($row['semester'] ?? ''),
         'requestVersion' => (int) ($row['request_version'] ?? 1),
@@ -312,6 +314,21 @@ if ($method === 'GET') {
             throw $exception;
         }
         api_respond(['status' => 'success', 'data' => vehicle_booking_payload($updated)]);
+    } elseif ($action === 'cancel_request') {
+        $bookingId = trim((string) ($input['bookingId'] ?? ''));
+        // Keep the legacy terminal values compatible with deployed status enums.
+        // cancelled_at distinguishes an owner's withdrawal from a reviewer's rejection.
+        $statement = $database->prepare(
+            "UPDATE vehicle_bookings SET status = 'rejected', booking_stage = 'rejected',
+                cancelled_at = NOW(), request_version = request_version + 1
+             WHERE id = ? AND user_id = ? AND status = 'pending'
+               AND booking_stage = 'admin_review' AND request_version = ?"
+        );
+        $statement->execute([$bookingId, $currentUser['id'], (int) ($input['requestVersion'] ?? 0)]);
+        if ($statement->rowCount() !== 1) {
+            api_error('ยกเลิกได้เฉพาะคำขอของตนเองที่ยังรอผู้ตรวจสอบรับทราบ กรุณาโหลดรายการล่าสุด', 409, 'stale_booking');
+        }
+        api_respond(['status' => 'success', 'data' => vehicle_booking_payload(find_vehicle_booking($database, $bookingId))]);
     } elseif ($action === 'review') {
         if (!can_review_vehicle($currentUser)) {
             api_error('รายการนี้ไม่ใช่ขั้นตอนตรวจสอบของคุณ', 403, 'forbidden');

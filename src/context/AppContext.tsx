@@ -81,6 +81,7 @@ interface AppContextType {
   vehicleBookings: VehicleBooking[];
   addVehicleBooking: (booking: Omit<VehicleBooking, 'id' | 'bookingStage' | 'status' | 'createdAt'>) => Promise<boolean>;
   editVehicleBooking: (id: string, booking: Omit<VehicleBooking, 'id' | 'bookingStage' | 'status' | 'createdAt'>, requestVersion: number) => Promise<boolean>;
+  cancelVehicleBooking: (id: string, requestVersion: number) => Promise<boolean>;
   reviewVehicleByAdmin: (id: string, comment?: string, requestVersion?: number) => Promise<boolean>;
   allocateVehicleByDeputyBudget: (id: string, payload: {
     isRental: boolean;
@@ -788,6 +789,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const cancelVehicleBooking = async (id: string, requestVersion: number): Promise<boolean> => {
+    try {
+      const updated = await vehiclesApi.cancelRequest(id, requestVersion);
+      setVehicleBookings(prev => prev.map(item => item.id === id ? updated : item));
+      addToast('ยกเลิกคำขอใช้รถแล้ว', 'success');
+      return true;
+    } catch (error) {
+      addToast(error instanceof ApiError ? error.message : 'ไม่สามารถยกเลิกคำขอใช้รถได้', 'error');
+      return false;
+    }
+  };
+
   const reviewVehicleByAdmin = async (id: string, comment?: string, requestVersion = 1): Promise<boolean> => {
     try {
       const updated = await vehiclesApi.review(id, comment, requestVersion);
@@ -1164,6 +1177,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         vehicleBookings,
         addVehicleBooking,
         editVehicleBooking,
+        cancelVehicleBooking,
         reviewVehicleByAdmin,
         allocateVehicleByDeputyBudget,
         acknowledgeByDriver,

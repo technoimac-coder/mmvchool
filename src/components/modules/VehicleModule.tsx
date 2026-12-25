@@ -49,6 +49,7 @@ export const VehicleModule: React.FC = () => {
     vehicleBookings: allVehicleBookings,
     addVehicleBooking,
     editVehicleBooking,
+    cancelVehicleBooking,
     reviewVehicleByAdmin,
     allocateVehicleByDeputyBudget,
     acknowledgeByDriver,
@@ -76,6 +77,7 @@ export const VehicleModule: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingBooking, setEditingBooking] = useState<VehicleBooking | null>(null);
   const [savingRequest, setSavingRequest] = useState(false);
+  const [cancellingRequest, setCancellingRequest] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<VehicleBooking | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showApprovalModal, setShowApprovalModal] = useState(false);
@@ -178,6 +180,19 @@ export const VehicleModule: React.FC = () => {
   const canEditRequest = (booking: VehicleBooking) => booking.userId === currentUser.id
     && (booking.status === 'pending' || booking.status === 'approved') && booking.canEditRequest === true
     && new Date(`${booking.startDate}T${booking.startTime}:00+07:00`).getTime() > requestViewTime;
+
+  const canCancelRequest = (booking: VehicleBooking) => booking.userId === currentUser.id
+    && booking.status === 'pending' && booking.bookingStage === 'admin_review';
+
+  const handleCancelRequest = async (booking: VehicleBooking) => {
+    if (cancellingRequest || !window.confirm(`ยืนยันยกเลิกคำขอใช้รถ ${booking.id} หรือไม่?`)) return;
+    setCancellingRequest(true);
+    try {
+      if (await cancelVehicleBooking(booking.id, booking.requestVersion ?? 1)) setShowDetailModal(false);
+    } finally {
+      setCancellingRequest(false);
+    }
+  };
 
   const openRequestForm = (booking: VehicleBooking | null = null) => {
     setEditingBooking(booking);
@@ -464,6 +479,7 @@ const calendarYear = currentCalendarDate.getFullYear();
               <option value="pending">รออนุมัติ</option>
               <option value="approved">อนุมัติแล้ว</option>
               <option value="rejected">ไม่อนุมัติ</option>
+              <option value="cancelled">ยกเลิกแล้ว</option>
             </select>
           </div>
         )}
@@ -499,6 +515,7 @@ const calendarYear = currentCalendarDate.getFullYear();
                       {isPending && <span className="inline-block rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold leading-4 text-amber-700">⏳ {b.bookingStage === 'admin_review' ? 'รอตรวจสอบรับทราบ' : 'รออนุมัติและจัดสรรรถ'}</span>}
                       {isApproved && <span className="inline-block rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold leading-4 text-emerald-800">✓ {b.bookingStage === 'completed' ? 'คนขับรับทราบแล้ว' : b.bookingStage === 'driver_ack' ? 'แจ้งคนขับแล้ว' : 'อนุมัติแล้ว'}</span>}
                       {isRejected && <span className="inline-block rounded-xl border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700">✕ ไม่อนุมัติ</span>}
+                      {b.status === 'cancelled' && <span className="text-xs font-bold text-slate-500">ผู้ขอยกเลิกแล้ว</span>}
                     </div>
                   </div>
 
@@ -631,6 +648,7 @@ const calendarYear = currentCalendarDate.getFullYear();
                             ✕ ไม่อนุมัติ
                           </span>
                         )}
+                        {b.status === 'cancelled' && <span className="text-xs font-bold text-slate-500">ผู้ขอยกเลิกแล้ว</span>}
                       </td>
                       <td className="py-3.5 px-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
@@ -743,7 +761,7 @@ const calendarYear = currentCalendarDate.getFullYear();
               const mm = String(calendarMonth + 1).padStart(2, '0');
               const dd = String(day).padStart(2, '0');
               const dateString = `${yyyy}-${mm}-${dd}`;
-              const dayTrips = vehicleBookings.filter(b => b.startDate === dateString);
+              const dayTrips = vehicleBookings.filter(b => b.startDate === dateString && b.status !== 'cancelled');
               
               const todayObj = new Date();
               const isToday = day === todayObj.getDate() && calendarMonth === todayObj.getMonth() && calendarYear === todayObj.getFullYear();
@@ -1493,7 +1511,7 @@ const calendarYear = currentCalendarDate.getFullYear();
                 <div>วันเดินทาง: <strong>{selectedBooking.startDate} ({selectedBooking.startTime} น.)</strong></div>
                 <div>วันกลับ: <strong>{selectedBooking.endDate} ({selectedBooking.endTime} น.)</strong></div>
                 <div>ผู้โดยสารทั้งหมด: <strong>{selectedBooking.passengerCount} คน</strong></div>
-                <div>สถานะ: <strong>{selectedBooking.status}</strong></div>
+                <div>สถานะ: <strong>{selectedBooking.status === 'cancelled' ? 'ผู้ขอยกเลิกแล้ว' : selectedBooking.status}</strong></div>
                 <div>
                   ยานพาหนะ:{' '}
                   <strong>
@@ -1533,6 +1551,12 @@ const calendarYear = currentCalendarDate.getFullYear();
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              {canCancelRequest(selectedBooking) && (
+                <button type="button" disabled={cancellingRequest} onClick={() => void handleCancelRequest(selectedBooking)}
+                  className="px-4 py-2 rounded-xl border border-rose-200 text-rose-700 font-bold text-xs disabled:opacity-60">
+                  {cancellingRequest ? 'กำลังยกเลิก…' : 'ยกเลิกคำขอ'}
+                </button>
+              )}
               {canEditRequest(selectedBooking) && (
                 <button onClick={() => openRequestForm(selectedBooking)} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs">
                   แก้ไขคำขอ

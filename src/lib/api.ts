@@ -622,6 +622,13 @@ export const vehiclesApi = {
     return result.data;
   },
 
+  async cancelRequest(bookingId: string, requestVersion: number): Promise<VehicleBooking> {
+    const result = await request<{ status: 'success'; data: VehicleBooking }>('/api/vehicles.php', {
+      method: 'POST', body: JSON.stringify({ action: 'cancel_request', bookingId, requestVersion }),
+    });
+    return result.data;
+  },
+
   async saveFleet(vehicle: Vehicle): Promise<Vehicle> {
     const result = await request<{ status: 'success'; data: Vehicle }>('/api/vehicles.php', {
       method: 'POST',
